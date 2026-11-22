@@ -1,19 +1,19 @@
 /**
  * Firebase Firestore Cloud Sync Engine
  * Direct Cloud Synchronization with money-honey-99f4d
- * Built on high-reliability REST API to guarantee zero bundler resolution errors.
+ * Enforces strict per-user authentication and data isolation.
  */
 
-import { FirebaseCloudSync, FirebaseDataType, FIREBASE_CONFIG } from './firebaseRest';
+import { FirebaseCloudSync, FirebaseDataType } from './firebaseRest';
 
 export type SyncDataType = FirebaseDataType;
 
 export class FirebaseSyncService {
   /**
-   * Pushes a specific data category to Firestore
+   * Pushes a specific data category to Firestore for the authenticated user
    */
   public static async pushCategory(
-    userId: string = 'rashed01',
+    userId: string | null | undefined,
     dataType: SyncDataType,
     payload: any
   ): Promise<boolean> {
@@ -22,10 +22,10 @@ export class FirebaseSyncService {
   }
 
   /**
-   * Pulls a specific data category from Firestore and saves to local storage
+   * Pulls a specific data category from Firestore and saves to local storage for the authenticated user
    */
   public static async pullCategory(
-    userId: string = 'rashed01',
+    userId: string | null | undefined,
     dataType: SyncDataType
   ): Promise<any | null> {
     const res = await FirebaseCloudSync.pullCategory(dataType, userId);
@@ -36,7 +36,7 @@ export class FirebaseSyncService {
    * Syncs ALL local categories to Firebase in one operation
    */
   public static async syncAllLocalToFirebase(
-    userId: string = 'rashed01'
+    userId?: string | null
   ): Promise<{ success: boolean; count: number }> {
     const res = await FirebaseCloudSync.syncAllLocalToCloud(userId);
     return { success: res.success, count: res.syncedCount };
@@ -46,7 +46,7 @@ export class FirebaseSyncService {
    * Pulls ALL categories from Firebase and restores local storage
    */
   public static async restoreAllFromFirebase(
-    userId: string = 'rashed01'
+    userId?: string | null
   ): Promise<{ success: boolean; count: number }> {
     const res = await FirebaseCloudSync.restoreAllFromCloud(userId);
     return { success: res.success, count: res.restoredCount };

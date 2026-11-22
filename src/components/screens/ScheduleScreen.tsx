@@ -50,9 +50,17 @@ const SCHEDULE_STORAGE_KEY = 'mh_user_schedules';
 export const getStoredSchedules = (): ScheduledItem[] => {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
+      const isFresh = window.localStorage.getItem('mh_fresh_slate_user') === 'true';
+      const rawSession = window.localStorage.getItem('money_honey_user_session');
+      const activeId = rawSession ? JSON.parse(rawSession)?.id : null;
+      const isOwner = !isFresh && String(activeId || '').trim().toLowerCase() === 'rashed01';
+
       const raw = window.localStorage.getItem(SCHEDULE_STORAGE_KEY);
       if (raw) {
         const list: ScheduledItem[] = JSON.parse(raw);
+        if (!isOwner) {
+          return Array.isArray(list) ? list : [];
+        }
         const hasBankSalary = list.some(
           (i) => i.id === 'SCH-SALARY-BANK' || (i.flowType === 'income' && i.title.toLowerCase().includes('salary') && i.targetType === 'bank')
         );
@@ -68,7 +76,7 @@ export const getStoredSchedules = (): ScheduledItem[] => {
             category: 'Salary',
             amount: 100000,
             flowType: 'income',
-            dueDay: 7, // 5th to 10th window
+            dueDay: 7,
             frequency: 'monthly',
             linkedAccount: 'Sonali Bank PLC',
             targetType: 'bank',
@@ -82,7 +90,7 @@ export const getStoredSchedules = (): ScheduledItem[] => {
             category: 'Salary',
             amount: 25000,
             flowType: 'income',
-            dueDay: 7, // 5th to 10th window
+            dueDay: 7,
             frequency: 'monthly',
             linkedAccount: 'Cash in Hand',
             targetType: 'cash',
@@ -96,10 +104,14 @@ export const getStoredSchedules = (): ScheduledItem[] => {
         }
         return list;
       }
+
+      if (!isOwner) {
+        return [];
+      }
     }
   } catch (e) {}
 
-  // Default seed schedules if empty
+  // Default seed schedules ONLY for owner 'rashed01'
   return [
     {
       id: 'SCH-SALARY-BANK',

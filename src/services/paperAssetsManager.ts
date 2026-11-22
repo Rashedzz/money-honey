@@ -331,6 +331,99 @@ export function calculateDpsMaturityEstimate(
   };
 }
 
+export interface InvestmentDepositScheduleRow {
+  id: string;
+  assetType: 'Sanchaypatra' | 'FDR' | 'DPS';
+  referenceNumber: string;
+  title: string;
+  bankName: string;
+  linkedAccountNo: string;
+  principalOrDeposited: number;
+  profitRateYearly: number;
+  sourceTaxPercent: number;
+  payoutInterval: string;
+  depositDayOfMonth: number;
+  depositDayOrdinal: string;
+  depositScheduleLabel: string;
+  nextProfitOrDepositDate: string;
+  daysUntilNextDate: number;
+  grossProfitPerPayout: number;
+  taxDeductedPerPayout: number;
+  netProfitPerPayout: number;
+  issueOrOpeningDate: string;
+  maturityDate: string;
+  daysUntilMaturity: number;
+  maturityTotalValue: number;
+  isProfitPayout: boolean;
+}
+
+function getOrdinalDay(day: number): string {
+  const d = Math.max(1, Math.min(31, Math.round(day || 1)));
+  if (d >= 11 && d <= 13) return `${d}th`;
+  switch (d % 10) {
+    case 1:
+      return `${d}st`;
+    case 2:
+      return `${d}nd`;
+    case 3:
+      return `${d}rd`;
+    default:
+      return `${d}th`;
+  }
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function computeNextCyclicDate(startDateStr: string, intervalMonths: number): {
+  nextDateStr: string;
+  daysLeft: number;
+  dayOfMonth: number;
+  cycleMonthsLabel: string;
+} {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const parts = (startDateStr || new Date().toISOString().slice(0, 10)).split('-').map(Number);
+  const startY = parts[0] || today.getFullYear();
+  const startM = (parts[1] || 1) - 1;
+  const startD = parts[2] || 1;
+  const ordinal = getOrdinalDay(startD);
+
+  let step = 1;
+  let candidate = new Date(startY, startM + intervalMonths * step, startD);
+  candidate.setHours(0, 0, 0, 0);
+
+  // Advance until candidate is within last 7 days or in the future (up to 120 steps)
+  while (candidate.getTime() < today.getTime() - 7 * 86400000 && step < 120) {
+    step++;
+    candidate = new Date(startY, startM + intervalMonths * step, startD);
+    candidate.setHours(0, 0, 0, 0);
+  }
+
+  const nextY = candidate.getFullYear();
+  const nextM = String(candidate.getMonth() + 1).padStart(2, '0');
+  const nextD = String(candidate.getDate()).padStart(2, '0');
+  const nextDateStr = `${nextY}-${nextM}-${nextD}`;
+  const daysLeft = Math.ceil((candidate.getTime() - today.getTime()) / 86400000);
+
+  let cycleMonthsLabel = `${ordinal} of Every Month`;
+  if (intervalMonths === 3) {
+    const m1 = (startM + 3) % 12;
+    const m2 = (startM + 6) % 12;
+    const m3 = (startM + 9) % 12;
+    const m4 = startM % 12;
+    const sortedMonths = [m1, m2, m3, m4].sort((a, b) => a - b).map((idx) => SHORT_MONTHS[idx]);
+    cycleMonthsLabel = `${ordinal} of ${sortedMonths.join(', ')} (Quarterly)`;
+  }
+
+  return {
+    nextDateStr,
+    daysLeft,
+    dayOfMonth: startD,
+    cycleMonthsLabel,
+  };
+}
+
 export class PaperAssetsManager {
   public static notifyUpdated(): void {
     listeners.forEach((fn) => {
@@ -357,18 +450,34 @@ export class PaperAssetsManager {
     };
   }
 
+  private static isOwnerSession(): boolean {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        if (window.localStorage.getItem('mh_fresh_slate_user') === 'true') {
+          return false;
+        }
+        const rawSession = window.localStorage.getItem('money_honey_user_session');
+        if (rawSession) {
+          const parsed = JSON.parse(rawSession);
+          return parsed && String(parsed.id || '').trim().toLowerCase() === 'rashed01';
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
   public static getStoredPaperAssets(): PaperAssetUnion[] {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        const isFreshSlate = window.localStorage.getItem('mh_fresh_slate_user') === 'true';
+        const isOwner = this.isOwnerSession();
         const raw =
           window.localStorage.getItem(PAPER_ASSETS_STORAGE_KEY) ||
           window.localStorage.getItem('mh_paper_assets');
         let currentList: PaperAssetUnion[] = raw ? JSON.parse(raw) : [];
         if (!Array.isArray(currentList)) currentList = [];
 
-        if (!isFreshSlate) {
-          // Ensure owner's authentic 9 Sanchaypatra certificates are preserved unless manually deleted
+        if (isOwner) {
+          // Ensure owner Rashed's authentic 9 Sanchaypatra certificates are preserved unless manually deleted
           const deletedIdsRaw = window.localStorage.getItem('mh_deleted_paper_asset_ids');
           const deletedIds: string[] = deletedIdsRaw ? JSON.parse(deletedIdsRaw) : [];
 
@@ -568,6 +677,183 @@ export class PaperAssetsManager {
       fdrCount,
       dpsCount,
       totalCount: list.length,
+    };
+  }
+
+  /**
+   * Builds a unified schedule of Profit Deposit Dates (Day of Month & Exact Next Payout Date)
+   * and Maturity Dates across all Sanchaypatra, Fixed Deposits (FDR), and Monthly DPS schemes.
+   */
+  public static getProfitDepositAndMaturitySchedule(): InvestmentDepositScheduleRow[] {
+    const assets = this.getStoredPaperAssets();
+    const rows: InvestmentDepositScheduleRow[] = [];
+
+    for (const a of assets) {
+      if (a.type === 'Sanchaypatra') {
+        const intervalMonths = a.payoutInterval === 'Monthly' ? 1 : a.payoutInterval === '3 Months' ? 3 : 36;
+        const baseDate = a.activationDate || a.firstCouponDate || new Date().toISOString().slice(0, 10);
+        const cyc = computeNextCyclicDate(baseDate, intervalMonths === 36 ? 3 : intervalMonths);
+        const gross = a.grossProfitPerInterval || Math.round((a.amount * (a.profitRateYearly / 100)) / (12 / Math.min(3, intervalMonths)));
+        const tax = a.sourceTaxDeductedPerInterval || Math.round(gross * ((a.sourceTaxPercent || 10) / 100));
+        const net = a.netProfitPerInterval || gross - tax;
+        const matDays = calculateDaysLeftToDate(a.maturityDate);
+
+        rows.push({
+          id: a.id,
+          assetType: 'Sanchaypatra',
+          referenceNumber: a.certificateNumber,
+          title: a.name || 'Sanchaypatra Savings Certificate',
+          bankName: a.bankName || a.institution || 'Sonali Bank PLC',
+          linkedAccountNo: a.linkedAccountNo || 'SONALI-0102030405',
+          principalOrDeposited: a.amount,
+          profitRateYearly: a.profitRateYearly,
+          sourceTaxPercent: a.sourceTaxPercent || 10,
+          payoutInterval: a.payoutInterval || '3 Months',
+          depositDayOfMonth: cyc.dayOfMonth,
+          depositDayOrdinal: getOrdinalDay(cyc.dayOfMonth),
+          depositScheduleLabel:
+            a.payoutInterval === 'At Maturity'
+              ? `At Maturity (${a.maturityDate})`
+              : cyc.cycleMonthsLabel,
+          nextProfitOrDepositDate:
+            a.payoutInterval === 'At Maturity' ? a.maturityDate : cyc.nextDateStr,
+          daysUntilNextDate:
+            a.payoutInterval === 'At Maturity' ? matDays : cyc.daysLeft,
+          grossProfitPerPayout: Math.round(gross * 100) / 100,
+          taxDeductedPerPayout: Math.round(tax * 100) / 100,
+          netProfitPerPayout: Math.round(net * 100) / 100,
+          issueOrOpeningDate: a.activationDate,
+          maturityDate: a.maturityDate,
+          daysUntilMaturity: matDays,
+          maturityTotalValue: a.amount + Math.round(net * 12),
+          isProfitPayout: true,
+        });
+      } else if (a.type === 'FDR') {
+        const intervalMonths =
+          a.payoutInterval === 'Monthly' ? 1 : a.payoutInterval === '3 Months' ? 3 : a.tenorMonths || 12;
+        const baseDate = a.openingDate || new Date().toISOString().slice(0, 10);
+        const cyc = computeNextCyclicDate(baseDate, a.payoutInterval === 'At Maturity' ? 1 : intervalMonths);
+        const annualGross = a.amount * ((a.profitRateYearly || 0) / 100);
+        const annualTax = annualGross * ((a.sourceTaxPercent || 10) / 100);
+        const annualNet = annualGross - annualTax;
+
+        const divisor =
+          a.payoutInterval === 'Monthly'
+            ? 12
+            : a.payoutInterval === '3 Months'
+            ? 4
+            : 12 / Math.max(1, a.tenorMonths || 12);
+
+        const grossPerPayout = Math.round(annualGross / divisor);
+        const taxPerPayout = Math.round(annualTax / divisor);
+        const netPerPayout = Math.round(annualNet / divisor);
+        const matDays = calculateDaysLeftToDate(a.maturityDate);
+        const totalNetOverTenor = Math.round((annualNet / 12) * Math.max(1, a.tenorMonths || 12));
+
+        rows.push({
+          id: a.id,
+          assetType: 'FDR',
+          referenceNumber: a.fdrNumber,
+          title: `${a.bankName} Fixed Deposit (FDR)`,
+          bankName: a.bankName,
+          linkedAccountNo: a.linkedAccountNo || a.accountNumber || 'Linked Bank',
+          principalOrDeposited: a.amount,
+          profitRateYearly: a.profitRateYearly,
+          sourceTaxPercent: a.sourceTaxPercent || 10,
+          payoutInterval: a.payoutInterval || 'At Maturity',
+          depositDayOfMonth: cyc.dayOfMonth,
+          depositDayOrdinal: getOrdinalDay(cyc.dayOfMonth),
+          depositScheduleLabel:
+            a.payoutInterval === 'At Maturity'
+              ? `${getOrdinalDay(cyc.dayOfMonth)} on Maturity (${a.maturityDate})`
+              : cyc.cycleMonthsLabel,
+          nextProfitOrDepositDate:
+            a.payoutInterval === 'At Maturity' ? a.maturityDate : cyc.nextDateStr,
+          daysUntilNextDate:
+            a.payoutInterval === 'At Maturity' ? matDays : cyc.daysLeft,
+          grossProfitPerPayout: grossPerPayout,
+          taxDeductedPerPayout: taxPerPayout,
+          netProfitPerPayout: netPerPayout,
+          issueOrOpeningDate: a.openingDate,
+          maturityDate: a.maturityDate,
+          daysUntilMaturity: matDays,
+          maturityTotalValue: a.amount + totalNetOverTenor,
+          isProfitPayout: true,
+        });
+      } else if (a.type === 'DPS') {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const depDay = Math.max(1, Math.min(28, a.depositDayOfMonth || 10));
+        let nextDpsDate = new Date(today.getFullYear(), today.getMonth(), depDay);
+        if (nextDpsDate.getTime() < today.getTime()) {
+          nextDpsDate = new Date(today.getFullYear(), today.getMonth() + 1, depDay);
+        }
+        const nextDateStr = `${nextDpsDate.getFullYear()}-${String(nextDpsDate.getMonth() + 1).padStart(2, '0')}-${String(nextDpsDate.getDate()).padStart(2, '0')}`;
+        const daysLeft = Math.ceil((nextDpsDate.getTime() - today.getTime()) / 86400000);
+        const matDays = calculateDaysLeftToDate(a.maturityDate);
+        const est = calculateDpsMaturityEstimate(a.monthlyEmi, a.tenorYears || 5, a.profitRateYearly || 9.5);
+
+        rows.push({
+          id: a.id,
+          assetType: 'DPS',
+          referenceNumber: a.dpsNumber,
+          title: `${a.bankName} Monthly DPS Scheme`,
+          bankName: a.bankName,
+          linkedAccountNo: a.linkedAccountNo || 'Linked Bank',
+          principalOrDeposited: a.totalDepositedSoFar || 0,
+          profitRateYearly: a.profitRateYearly,
+          sourceTaxPercent: 10,
+          payoutInterval: 'Monthly Installment',
+          depositDayOfMonth: depDay,
+          depositDayOrdinal: getOrdinalDay(depDay),
+          depositScheduleLabel: `${getOrdinalDay(depDay)} of Every Month (Installment ৳${(a.monthlyEmi || 0).toLocaleString('en-IN')})`,
+          nextProfitOrDepositDate: nextDateStr,
+          daysUntilNextDate: daysLeft,
+          grossProfitPerPayout: est.estimatedProfit,
+          taxDeductedPerPayout: Math.round(est.estimatedProfit * 0.1),
+          netProfitPerPayout: a.monthlyEmi,
+          issueOrOpeningDate: a.openingDate,
+          maturityDate: a.maturityDate,
+          daysUntilMaturity: matDays,
+          maturityTotalValue: a.projectedMaturityAmount || est.maturityValue,
+          isProfitPayout: false,
+        });
+      }
+    }
+
+    return rows.sort((a, b) => a.nextProfitOrDepositDate.localeCompare(b.nextProfitOrDepositDate));
+  }
+
+  /**
+   * 1-Tap Profit Deposit to Linked Bank for any Sanchaypatra or FDR profit payout
+   */
+  public static recordProfitDepositToBank(
+    scheduleRow: InvestmentDepositScheduleRow
+  ): { success: boolean; message: string } {
+    const accounts = TransactionManager.getAccountsWithCash();
+    const matchedBank =
+      accounts.find(
+        (acc) =>
+          acc.accountNumber === scheduleRow.linkedAccountNo ||
+          acc.bankName.toLowerCase().includes(scheduleRow.bankName.toLowerCase().split(' ')[0])
+      ) || accounts[0];
+
+    const targetAccountId = matchedBank?.id || 'ACC-CASH-IN-HAND';
+    const targetBankLabel = matchedBank?.bankName || scheduleRow.bankName;
+
+    TransactionManager.recordIncome({
+      title: `${scheduleRow.assetType} Profit Deposit: #${scheduleRow.referenceNumber} (${scheduleRow.bankName})`,
+      amount: scheduleRow.netProfitPerPayout,
+      category: 'Investment Income',
+      accountId: targetAccountId,
+      date: new Date().toISOString().slice(0, 10),
+      notes: `Gross Profit: ৳${scheduleRow.grossProfitPerPayout.toLocaleString('en-IN')} | Source Tax (${scheduleRow.sourceTaxPercent}%): ৳${scheduleRow.taxDeductedPerPayout.toLocaleString('en-IN')} | Net Credited: ৳${scheduleRow.netProfitPerPayout.toLocaleString('en-IN')}`,
+    });
+
+    this.notifyUpdated();
+    return {
+      success: true,
+      message: `৳ ${scheduleRow.netProfitPerPayout.toLocaleString('en-IN')} net profit deposited into ${targetBankLabel}!`,
     };
   }
 }

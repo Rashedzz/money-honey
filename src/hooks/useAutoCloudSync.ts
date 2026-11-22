@@ -11,7 +11,7 @@ export interface CloudSyncState {
 }
 
 export function useAutoCloudSync(
-  userId: string = 'rashed01',
+  userId?: string | null,
   onDataHydrated?: () => void
 ): CloudSyncState {
   const [isSyncing, setIsSyncing] = useState(false);
@@ -29,6 +29,7 @@ export function useAutoCloudSync(
   const isSyncingRef = useRef(false);
 
   const performSync = useCallback(async (): Promise<boolean> => {
+    if (!userId) return false;
     if (isSyncingRef.current) return false;
     isSyncingRef.current = true;
     setIsSyncing(true);
@@ -36,7 +37,6 @@ export function useAutoCloudSync(
     setErrorMessage(undefined);
 
     try {
-      // 1. Pull latest data from cloud Firestore
       const res = await FirebaseSyncService.restoreAllFromFirebase(userId);
       const now = new Date();
       setLastSyncedAt(now);
@@ -63,19 +63,19 @@ export function useAutoCloudSync(
     }
   }, [userId, onDataHydrated]);
 
-  // Initial Sync on Mount
   useEffect(() => {
+    if (!userId) return;
     const timer = setTimeout(() => {
       performSync();
-    }, 1500); // slight debounce on startup
+    }, 1200);
     return () => clearTimeout(timer);
-  }, [performSync]);
+  }, [userId, performSync]);
 
-  // Sync on App Foreground / Window Focus (Cross-Device Refresh - Throttled to once every 60s)
   const lastFocusSyncRef = useRef<number>(0);
 
   useEffect(() => {
-    // 1. Web Window Focus
+    if (!userId) return;
+
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const handleWindowFocus = () => {
         const now = Date.now();
@@ -90,7 +90,6 @@ export function useAutoCloudSync(
       };
     }
 
-    // 2. Native Mobile AppState Change
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
         const now = Date.now();
@@ -104,7 +103,7 @@ export function useAutoCloudSync(
     return () => {
       subscription.remove();
     };
-  }, [performSync]);
+  }, [userId, performSync]);
 
   return {
     isSyncing,

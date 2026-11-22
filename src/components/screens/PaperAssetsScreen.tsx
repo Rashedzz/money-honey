@@ -504,6 +504,34 @@ export const PaperAssetsScreen: React.FC = () => {
     sanchaypatras.reduce((s, a) => s + (a.totalTaxDeductedAnnual || 0), 0) +
     fdrs.reduce((s, a) => s + (a.sourceTaxAnnual || 0), 0);
 
+  const profitDepositScheduleRows = PaperAssetsManager.getProfitDepositAndMaturitySchedule();
+  const filteredScheduleRows = profitDepositScheduleRows.filter((r) => {
+    if (filter === 'SANCHAYPATRA') return r.assetType === 'Sanchaypatra';
+    if (filter === 'FDR') return r.assetType === 'FDR';
+    if (filter === 'DPS') return r.assetType === 'DPS';
+    return true;
+  });
+
+  const handleDepositRowProfit = (row: (typeof profitDepositScheduleRows)[0]) => {
+    showAppAlert(
+      `Deposit ${row.assetType} Profit to Bank`,
+      `${row.title} (#${row.referenceNumber})\nSchedule: ${row.depositScheduleLabel}\nNext Deposit Date: ${row.nextProfitOrDepositDate}\n\nGross Profit: ৳${row.grossProfitPerPayout.toLocaleString('en-IN')}\nSource Tax (${row.sourceTaxPercent}%): -৳${row.taxDeductedPerPayout.toLocaleString('en-IN')}\nNet Profit to Credit: ৳${row.netProfitPerPayout.toLocaleString('en-IN')}\n\nCredit ৳${row.netProfitPerPayout.toLocaleString('en-IN')} into ${row.bankName} now?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Deposit Profit to Bank',
+          onPress: () => {
+            const res = PaperAssetsManager.recordProfitDepositToBank(row);
+            if (res.success) {
+              reloadAll();
+              showToast(res.message);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const rowStyle = isMobile ? styles.oneCol : styles.twoCol;
 
   return (
@@ -661,6 +689,149 @@ export const PaperAssetsScreen: React.FC = () => {
           ))}
         </View>
       </ScrollView>
+
+      {/* 2B. Schedule of Profit Deposit Dates (Day of Month) & Maturity Calendar */}
+      {filteredScheduleRows.length > 0 && (
+        <GlassCard style={{ width: '100%' }} padding={isMobile ? 14 : 18}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            <View>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A', letterSpacing: 0.4 }}>
+                🗓️ SCHEDULE OF PROFIT DEPOSIT DATES (DAY OF MONTH) & MATURITY DATES
+              </Text>
+              <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>
+                Exact day of the month your Sanchaypatra, Fixed Deposit (FDR) & DPS profits arrive, plus full maturity dates
+              </Text>
+            </View>
+            <View style={{ backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0', paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.full }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#15803D' }}>
+                {filteredScheduleRows.length} Active Schedules
+              </Text>
+            </View>
+          </View>
+
+          <View style={{ gap: 8 }}>
+            {filteredScheduleRows.map((row) => {
+              const isDueSoon = row.daysUntilNextDate <= 7;
+              const isOverdueOrToday = row.daysUntilNextDate <= 0;
+              return (
+                <View
+                  key={`sch-${row.id}`}
+                  style={{
+                    flexDirection: isMobile ? 'column' : 'row',
+                    justifyContent: 'space-between',
+                    alignItems: isMobile ? 'flex-start' : 'center',
+                    backgroundColor: isOverdueOrToday ? '#FFFBEB' : '#F8FAFC',
+                    borderWidth: 1,
+                    borderColor: isOverdueOrToday ? '#FDE68A' : '#E2E8F0',
+                    borderRadius: Radius.md,
+                    padding: 12,
+                    gap: 10,
+                  }}
+                >
+                  {/* Day of Month Calendar Badge + Title */}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                    <View
+                      style={{
+                        minWidth: 54,
+                        paddingVertical: 6,
+                        paddingHorizontal: 8,
+                        borderRadius: 8,
+                        backgroundColor: '#0F172A',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#94A3B8', letterSpacing: 0.5 }}>
+                        DAY
+                      </Text>
+                      <Text style={{ fontSize: 15, fontWeight: '900', color: '#FFFFFF' }}>
+                        {row.depositDayOrdinal}
+                      </Text>
+                    </View>
+
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                        <View
+                          style={{
+                            backgroundColor: '#E2E8F0',
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 4,
+                          }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '800', color: '#0F172A' }}>
+                            {row.assetType}
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>
+                          #{row.referenceNumber} • {row.bankName}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 12, color: '#334155', fontWeight: '600', marginTop: 2 }}>
+                        Profit Deposit Cycle: <Text style={{ fontWeight: '800', color: '#0F172A' }}>{row.depositScheduleLabel}</Text>
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>
+                        Principal: ৳{row.principalOrDeposited.toLocaleString('en-IN')} ({row.profitRateYearly}%/yr) • Maturity Date:{' '}
+                        <Text style={{ fontWeight: '800', color: '#0F172A' }}>{row.maturityDate}</Text> ({row.daysUntilMaturity} days left)
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Next Deposit Date + Net Profit + 1-Tap Deposit Button */}
+                  <View
+                    style={{
+                      flexDirection: isMobile ? 'row' : 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      width: isMobile ? '100%' : 'auto',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <View style={{ alignItems: isMobile ? 'flex-start' : 'flex-end' }}>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: isDueSoon ? '#D97706' : '#64748B' }}>
+                        NEXT: {row.nextProfitOrDepositDate}{' '}
+                        ({row.daysUntilNextDate === 0
+                          ? 'DUE TODAY'
+                          : row.daysUntilNextDate < 0
+                          ? `${Math.abs(row.daysUntilNextDate)}d overdue`
+                          : `in ${row.daysUntilNextDate}d`})
+                      </Text>
+                      <Text style={{ fontSize: 15, fontWeight: '900', color: row.isProfitPayout ? '#16A34A' : '#0F172A', marginTop: 1 }}>
+                        {row.isProfitPayout ? '+' : ''}৳ {row.netProfitPerPayout.toLocaleString('en-IN')}{' '}
+                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B' }}>
+                          {row.isProfitPayout ? 'Net Profit' : 'Installment'}
+                        </Text>
+                      </Text>
+                    </View>
+
+                    {row.isProfitPayout && (
+                      <TouchableOpacity
+                        style={{
+                          backgroundColor: '#0F172A',
+                          paddingHorizontal: 11,
+                          paddingVertical: 7,
+                          borderRadius: Radius.sm,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                        onPress={() => handleDepositRowProfit(row)}
+                        activeOpacity={0.85}
+                      >
+                        <Ionicons name="checkmark-circle-outline" size={14} color="#FFFFFF" />
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>
+                          Deposit Profit
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        </GlassCard>
+      )}
 
       {/* 3. Holdings Cards */}
       {filteredAssets.length === 0 ? (

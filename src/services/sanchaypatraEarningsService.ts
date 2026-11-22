@@ -360,14 +360,76 @@ export class SanchaypatraEarningsService {
   }
 
   /**
-   * Retrieves full chronological schedule of all 108 coupons across the 9 certificates
+   * Resolves the active Sanchaypatra certificates for the current user session.
+   * For owner 'rashed01', includes the 9 authentic certificates + any custom Sanchaypatra added.
+   * For any other user or new visitor, only returns their own added Sanchaypatra certificates (starts empty []).
+   */
+  public static getActiveMasterPortfolio(): SanchaypatraMasterRecord[] {
+    let isOwner = false;
+    let storedPaperAssets: any[] = [];
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const isFresh = window.localStorage.getItem('mh_fresh_slate_user') === 'true';
+        const rawSession = window.localStorage.getItem('money_honey_user_session');
+        const activeId = rawSession ? JSON.parse(rawSession)?.id : null;
+        isOwner = !isFresh && String(activeId || '').trim().toLowerCase() === 'rashed01';
+
+        const rawAssets =
+          window.localStorage.getItem('mh_user_paper_assets') ||
+          window.localStorage.getItem('mh_paper_assets');
+        if (rawAssets) {
+          const parsed = JSON.parse(rawAssets);
+          if (Array.isArray(parsed)) storedPaperAssets = parsed;
+        }
+      }
+    } catch (e) {}
+
+    const baseList: SanchaypatraMasterRecord[] = isOwner ? [...SANCHAYPATRA_MASTER_PORTFOLIO] : [];
+    const seenCerts = new Set(baseList.map((b) => b.certificateNumber));
+
+    for (const item of storedPaperAssets) {
+      if (item && item.type === 'Sanchaypatra' && item.certificateNumber && !seenCerts.has(item.certificateNumber)) {
+        seenCerts.add(item.certificateNumber);
+        const issueDate = item.activationDate || new Date().toISOString().slice(0, 10);
+        const firstCouponDate = item.firstCouponDate || addMonthsToDate(issueDate, 3);
+        const gross =
+          item.grossProfitPerInterval ||
+          Math.round(((item.amount || 0) * ((item.profitRateYearly || 11.77) / 100)) / 4);
+        const tax =
+          item.sourceTaxDeductedPerInterval ||
+          Math.round(gross * ((item.sourceTaxPercent || 10) / 100));
+        const net = item.netProfitPerInterval || gross - tax;
+
+        baseList.push({
+          certificateNumber: item.certificateNumber,
+          schemeName: item.name || '৩-মাস অন্তর মুনাফা ভিত্তিক সঞ্চয়পত্র',
+          ownership: 'একক',
+          issueDate,
+          maturityDate: item.maturityDate || addMonthsToDate(issueDate, 36),
+          principalAmount: item.amount || 0,
+          firstCouponDate,
+          quarterlyGross: gross,
+          quarterlyTax: tax,
+          quarterlyNet: net,
+          linkedBankName: item.bankName || item.institution || 'Sonali Bank PLC',
+          linkedAccountNo: item.linkedAccountNo || 'SONALI-0102030405',
+        });
+      }
+    }
+
+    return baseList;
+  }
+
+  /**
+   * Retrieves full chronological schedule of all coupons across the active user's Sanchaypatra certificates
    */
   public static getAllScheduleItems(): SanchaypatraCouponScheduleItem[] {
     const statusMap = this.getStatusMap();
     const readPastIds = new Set(this.getReadPastIds());
     const all: SanchaypatraCouponScheduleItem[] = [];
+    const activePortfolio = this.getActiveMasterPortfolio();
 
-    for (const master of SANCHAYPATRA_MASTER_PORTFOLIO) {
+    for (const master of activePortfolio) {
       all.push(...this.generateCouponsForCertificate(master, statusMap, readPastIds));
     }
 
@@ -481,13 +543,14 @@ export class SanchaypatraEarningsService {
    */
   public static getPortfolioSummary(): SanchaypatraPortfolioSummary {
     const all = this.getAllScheduleItems();
-    
+    const activePortfolio = this.getActiveMasterPortfolio();
+
     let totalCapital = 0;
     let quarterlyGrossProfit = 0;
     let quarterlyTaxDeduction = 0;
     let quarterlyNetProfit = 0;
 
-    for (const m of SANCHAYPATRA_MASTER_PORTFOLIO) {
+    for (const m of activePortfolio) {
       totalCapital += m.principalAmount;
       quarterlyGrossProfit += m.quarterlyGross;
       quarterlyTaxDeduction += m.quarterlyTax;
@@ -542,8 +605,9 @@ export class SanchaypatraEarningsService {
   public static getNextDepositDatesByCertificate(): SanchaypatraCertNextPayout[] {
     const all = this.getAllScheduleItems();
     const result: SanchaypatraCertNextPayout[] = [];
+    const activePortfolio = this.getActiveMasterPortfolio();
 
-    for (const master of SANCHAYPATRA_MASTER_PORTFOLIO) {
+    for (const master of activePortfolio) {
       const certCoupons = all.filter((c) => c.certificateNumber === master.certificateNumber);
       const pendingCoupon = certCoupons.find((c) => c.status === 'PENDING');
       const targetCoupon = pendingCoupon || certCoupons[certCoupons.length - 1];

@@ -974,9 +974,121 @@ export const ENLISTED_STOCK_CATALOG: LiveStockSummary[] = [
   },
 ];
 
+export interface RawDseScrapedQuote {
+  symbol: string;
+  ltp: number;
+  high: number;
+  low: number;
+  closeP: number;
+  ycp: number;
+  change: number;
+  changePercent: number;
+  tradeCount: number;
+  turnoverCrore: number;
+  volume: number;
+}
+
+/**
+ * Fetches and parses the real Dhaka Stock Exchange (DSE) live share price table from dsebd.org
+ */
+async function fetchOfficialDseLiveQuotes(): Promise<Map<string, RawDseScrapedQuote>> {
+  const quoteMap = new Map<string, RawDseScrapedQuote>();
+  const dseTargetUrl = 'https://www.dsebd.org/latest_share_price_scroll_l.php';
+  const proxyEndpoints = [
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(dseTargetUrl)}`,
+    `https://corsproxy.io/?${encodeURIComponent(dseTargetUrl)}`,
+    `https://api.codetabs.com/v1/proxy?quest=${dseTargetUrl}`,
+  ];
+
+  let htmlText = '';
+  for (const url of proxyEndpoints) {
+    try {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 5500) : null;
+      const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+      if (timer) clearTimeout(timer);
+      if (res.ok) {
+        const txt = await res.text();
+        if (txt && txt.includes('displayCompany.php')) {
+          htmlText = txt;
+          break;
+        }
+      }
+    } catch (e) {
+      // Try next proxy gateway
+    }
+  }
+
+  if (!htmlText) return quoteMap;
+
+  try {
+    // Parse each table row containing displayCompany.php?name=SYMBOL
+    const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    let rowMatch: RegExpExecArray | null;
+    while ((rowMatch = rowRegex.exec(htmlText)) !== null) {
+      const rowHtml = rowMatch[1];
+      if (!rowHtml.includes('displayCompany.php')) continue;
+
+      const symMatch = /displayCompany\.php\?name=([A-Z0-9&-]+)/i.exec(rowHtml);
+      if (!symMatch) continue;
+      const symbol = symMatch[1].trim().toUpperCase();
+
+      // Extract all <td> cells in this row
+      const cells: string[] = [];
+      const tdRegex = /<td[^>]*>([\s\S]*?)<\/td>/gi;
+      let tdMatch: RegExpExecArray | null;
+      while ((tdMatch = tdRegex.exec(rowHtml)) !== null) {
+        const cleanCell = tdMatch[1].replace(/<[^>]+>/g, '').replace(/,/g, '').trim();
+        cells.push(cleanCell);
+      }
+
+      // Standard DSE table columns: [0]=#, [1]=TRADING CODE, [2]=LTP*, [3]=HIGH, [4]=LOW, [5]=CLOSEP*, [6]=YCP*, [7]=CHANGE, [8]=TRADE, [9]=VALUE(mn), [10]=VOLUME
+      if (cells.length >= 11) {
+        const parseNum = (s: string) => {
+          const n = parseFloat(s);
+          return isNaN(n) ? 0 : n;
+        };
+        const rawLtp = parseNum(cells[2]);
+        const high = parseNum(cells[3]);
+        const low = parseNum(cells[4]);
+        const closeP = parseNum(cells[5]);
+        const ycp = parseNum(cells[6]);
+        const rawChange = parseNum(cells[7]);
+        const tradeCount = parseNum(cells[8]);
+        const valueMn = parseNum(cells[9]);
+        const volume = parseNum(cells[10]);
+
+        const effectiveLtp = rawLtp > 0 ? rawLtp : closeP > 0 ? closeP : ycp;
+        if (effectiveLtp > 0) {
+          const effectiveChange = rawLtp > 0 ? rawChange : ycp > 0 ? effectiveLtp - ycp : 0;
+          const changePercent =
+            ycp > 0 ? Math.round(((effectiveLtp - ycp) / ycp) * 10000) / 100 : 0;
+
+          quoteMap.set(symbol, {
+            symbol,
+            ltp: Math.round(effectiveLtp * 10) / 10,
+            high: high > 0 ? high : effectiveLtp,
+            low: low > 0 ? low : effectiveLtp,
+            closeP: closeP > 0 ? closeP : effectiveLtp,
+            ycp: ycp > 0 ? ycp : effectiveLtp,
+            change: Math.round(effectiveChange * 10) / 10,
+            changePercent,
+            tradeCount,
+            turnoverCrore: Math.round((valueMn / 10) * 100) / 100,
+            volume,
+          });
+        }
+      }
+    }
+  } catch (e) {}
+
+  return quoteMap;
+}
+
 class LiveStockFeedService {
   private cachedStocks: LiveStockSummary[] = [];
   private lastRefreshedAt: string = '';
+  private isLiveDseSynced: boolean = false;
 
   constructor() {
     this.loadFromStorage();
@@ -1007,9 +1119,6 @@ class LiveStockFeedService {
     } catch (e) {}
   }
 
-  /**
-   * Returns the current stocks list with exchange filter
-   */
   public getStocks(exchange: MarketExchange = 'ALL'): LiveStockSummary[] {
     if (this.cachedStocks.length === 0) {
       this.loadFromStorage();
@@ -1018,14 +1127,28 @@ class LiveStockFeedService {
     return this.cachedStocks.filter((s) => s.exchange === exchange);
   }
 
+  public getQuoteBySymbol(symbol: string): LiveStockSummary | undefined {
+    const clean = (symbol || '').trim().toUpperCase();
+    return this.cachedStocks.find((s) => s.symbol.toUpperCase() === clean);
+  }
+
   public getLastRefreshedAt(): string {
-    return this.lastRefreshedAt || 'Latest Official Close';
+    return this.lastRefreshedAt || 'Official DSE / CSE Feed';
+  }
+
+  public isConnectedToLiveDse(): boolean {
+    return this.isLiveDseSynced;
   }
 
   /**
-   * Triggers an active live market refresh
+   * Triggers an active live market refresh from Official Dhaka Stock Exchange (dsebd.org) & Global FX
    */
-  public async refreshMarketData(): Promise<{ success: boolean; session: MarketSessionInfo; count: number }> {
+  public async refreshMarketData(): Promise<{
+    success: boolean;
+    session: MarketSessionInfo;
+    count: number;
+    liveDseMatched: number;
+  }> {
     const session = getMarketSessionInfo();
     const timestamp = new Date().toLocaleTimeString('en-US', {
       hour: '2-digit',
@@ -1034,20 +1157,32 @@ class LiveStockFeedService {
       hour12: true,
     });
 
-    // 1. Fetch live USD/BDT interbank forex rate from Yahoo Finance
-    let liveUsdBdtRate = 119.5;
-    try {
-      const fxRes = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/BDT=X?interval=1d&range=2d');
-      if (fxRes.ok) {
-        const fxData = await fxRes.json();
-        const fxMeta = fxData?.chart?.result?.[0]?.meta;
-        if (fxMeta && fxMeta.regularMarketPrice) {
-          liveUsdBdtRate = Math.round(fxMeta.regularMarketPrice * 100) / 100;
-        }
-      }
-    } catch (e) {}
+    // 1. Fetch live Official Dhaka Stock Exchange (dsebd.org) quotes + USD/BDT FX in parallel
+    const [dseQuotesMap, liveUsdBdtRate] = await Promise.all([
+      fetchOfficialDseLiveQuotes(),
+      (async () => {
+        try {
+          const fxRes = await fetch(
+            'https://query1.finance.yahoo.com/v8/finance/chart/BDT=X?interval=1d&range=2d'
+          );
+          if (fxRes.ok) {
+            const fxData = await fxRes.json();
+            const fxMeta = fxData?.chart?.result?.[0]?.meta;
+            if (fxMeta && fxMeta.regularMarketPrice) {
+              return Math.round(fxMeta.regularMarketPrice * 100) / 100;
+            }
+          }
+        } catch (e) {}
+        return 119.5;
+      })(),
+    ]);
 
-    // 2. Fetch live quotes for US / Global tickers via Yahoo Finance
+    const hasRealDseFeed = dseQuotesMap.size > 0;
+    if (hasRealDseFeed) {
+      this.isLiveDseSynced = true;
+    }
+
+    // 2. Update cachedStocks with real DSE quotes or Yahoo Finance global quotes
     const updated = await Promise.all(
       this.cachedStocks.map(async (stock) => {
         if (stock.exchange === 'GLOBAL' && stock.symbol !== 'USD/BDT') {
@@ -1069,14 +1204,13 @@ class LiveStockFeedService {
                   ltp: Math.round(usdPrice * liveUsdBdtRate * 10) / 10,
                   change: Math.round(change * liveUsdBdtRate * 10) / 10,
                   changePercent: Math.round(changePct * 100) / 100,
-                  updatedAt: `Live Internet (${timestamp})`,
+                  updatedAt: `Live Global (${timestamp})`,
                   isLiveQuote: true,
                 };
               }
             }
-          } catch (e) {
-            // Yahoo fetch error; retain current
-          }
+          } catch (e) {}
+          return stock;
         } else if (stock.symbol === 'USD/BDT') {
           return {
             ...stock,
@@ -1086,37 +1220,73 @@ class LiveStockFeedService {
           };
         }
 
-        // For DSE / CSE:
-        // If market is LIVE, add realistic intraday micro-movement (0.1% to 0.4%)
-        // If market is CLOSED, ensure latest official day-end closing price is locked with audit status
-        if (session.isOpen) {
-          const deltaPct = (Math.random() * 0.6 - 0.2); // subtle oscillation
-          const newPrice = Math.round((stock.ltp * (1 + deltaPct / 100)) * 10) / 10;
+        // Match against actual Dhaka Stock Exchange (dsebd.org) live quote
+        const realDse = dseQuotesMap.get(stock.symbol.toUpperCase());
+        if (realDse && realDse.ltp > 0) {
+          const newPe = stock.eps > 0 ? Math.round((realDse.ltp / stock.eps) * 10) / 10 : stock.peRatio;
+          const newMos =
+            stock.dcfIntrinsicValue > 0
+              ? Math.round(((stock.dcfIntrinsicValue - realDse.ltp) / stock.dcfIntrinsicValue) * 1000) / 10
+              : stock.marginOfSafetyPercent;
           return {
             ...stock,
-            ltp: newPrice,
-            changePercent: Math.round((stock.changePercent + deltaPct) * 100) / 100,
-            updatedAt: `Live (${timestamp})`,
+            ltp: realDse.ltp,
+            high: realDse.high,
+            low: realDse.low,
+            open: realDse.ycp,
+            change: realDse.change,
+            changePercent: realDse.changePercent,
+            volume: realDse.volume > 0 ? realDse.volume : stock.volume,
+            turnoverCrore: realDse.turnoverCrore > 0 ? realDse.turnoverCrore : stock.turnoverCrore,
+            peRatio: newPe,
+            marginOfSafetyPercent: newMos,
+            updatedAt: `Official DSE (${timestamp})`,
             isLiveQuote: true,
           };
-        } else {
-          return {
-            ...stock,
-            updatedAt: session.lastCloseDate,
-            isLiveQuote: false,
-          };
         }
+
+        return {
+          ...stock,
+          updatedAt: hasRealDseFeed ? `Official DSE (${timestamp})` : session.lastCloseDate,
+          isLiveQuote: session.isOpen || hasRealDseFeed,
+        };
       })
     );
 
+    // 2B. Sync user's personal held stocks (money_honey_user_stocks) with the latest DSE/CSE prices
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const rawHeld = window.localStorage.getItem('money_honey_user_stocks');
+        if (rawHeld) {
+          const heldList = JSON.parse(rawHeld);
+          if (Array.isArray(heldList) && heldList.length > 0) {
+            let heldChanged = false;
+            const syncedHeld = heldList.map((h: any) => {
+              const sym = String(h.symbol || '').trim().toUpperCase();
+              const dseMatch = dseQuotesMap.get(sym);
+              const catalogMatch = updated.find((u) => u.symbol.toUpperCase() === sym);
+              const latestLtp = dseMatch?.ltp || catalogMatch?.ltp;
+              if (latestLtp && latestLtp > 0 && latestLtp !== h.currentPrice) {
+                heldChanged = true;
+                return { ...h, currentPrice: latestLtp };
+              }
+              return h;
+            });
+            if (heldChanged) {
+              window.localStorage.setItem('money_honey_user_stocks', JSON.stringify(syncedHeld));
+              window.dispatchEvent(new Event('mh_user_stocks_updated'));
+            }
+          }
+        }
+      }
+    } catch (e) {}
+
     // 3. Autonomous AI Self-Learning Cycle:
-    // Evaluate past predictions against actual realized market prices & recalibrate weights
     try {
       StockLearningEngine.evaluatePredictionsAndLearn(
         updated.map((s) => ({ symbol: s.symbol, ltp: s.ltp }))
       );
 
-      // Re-generate predictions and update AI scores with learned weights
       for (const s of updated) {
         const pred = StockLearningEngine.generatePrediction(s.symbol, s.ltp, {
           peRatio: s.peRatio,
@@ -1134,8 +1304,6 @@ class LiveStockFeedService {
         else s.recommendation = 'HOLD';
 
         s.totalAiScore = pred.confidenceScorePercent;
-
-        // Log prediction into journal for continuous tracking
         StockLearningEngine.logPrediction(pred);
       }
     } catch (e) {
@@ -1143,7 +1311,9 @@ class LiveStockFeedService {
     }
 
     this.cachedStocks = updated;
-    this.lastRefreshedAt = `${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} at ${timestamp}`;
+    this.lastRefreshedAt = hasRealDseFeed
+      ? `DSE Live Synced (${timestamp})`
+      : `${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} at ${timestamp}`;
     this.saveToStorage();
 
     if (typeof window !== 'undefined') {
@@ -1156,6 +1326,7 @@ class LiveStockFeedService {
       success: true,
       session,
       count: updated.length,
+      liveDseMatched: dseQuotesMap.size,
     };
   }
 

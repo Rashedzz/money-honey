@@ -2,6 +2,7 @@
  * Firebase Firestore Direct REST Client & Synchronization Engine
  * Lightweight, zero-dependency cloud sync using Google Firestore v1 REST API.
  * Project: money-honey-99f4d
+ * Enforces strict per-user isolation: never pulls or pushes without an authenticated userId.
  */
 
 export const FIREBASE_CONFIG = {
@@ -43,21 +44,50 @@ const STORAGE_MAP: Record<FirebaseDataType, string> = {
   financial_categories: 'mh_user_financial_categories',
 };
 
+function resolveActiveUserId(explicitUserId?: string | null): string | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const isAuthed = window.localStorage.getItem('mh_session_authenticated') === 'true';
+      const rawSession = window.localStorage.getItem('money_honey_user_session');
+      if (rawSession) {
+        const parsed = JSON.parse(rawSession);
+        if (parsed && parsed.id) {
+          const sessionId = String(parsed.id).trim().toLowerCase();
+          // Only allow syncing for the active authenticated session user
+          if (explicitUserId && explicitUserId.trim().toLowerCase() !== sessionId) {
+            return null;
+          }
+          if (isAuthed || window.localStorage.getItem('money_honey_registered_users')) {
+            return sessionId;
+          }
+        }
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
 export class FirebaseCloudSync {
   /**
-   * Pushes local records to Firebase Cloud Firestore
+   * Pushes local records to Firebase Cloud Firestore under users/<userId>/data/<dataType>
    */
   public static async pushCategory(
     dataType: FirebaseDataType,
     data: any,
-    userId: string = 'rashed01'
+    userId?: string | null
   ): Promise<{ success: boolean; error?: string }> {
+    const validUserId = resolveActiveUserId(userId);
+    if (!validUserId) {
+      return { success: false, error: 'Unauthenticated session — cloud sync skipped.' };
+    }
+
     try {
-      const url = `${BASE_URL}/users/${userId}/data/${dataType}?key=${FIREBASE_CONFIG.apiKey}`;
+      const url = `${BASE_URL}/users/${validUserId}/data/${dataType}?key=${FIREBASE_CONFIG.apiKey}`;
       const payload = {
         fields: {
           payloadJson: { stringValue: JSON.stringify(data) },
           updatedAt: { stringValue: new Date().toISOString() },
+          ownerId: { stringValue: validUserId },
           device: { stringValue: typeof window !== 'undefined' ? 'web_pwa' : 'mobile' },
         },
       };
@@ -80,14 +110,19 @@ export class FirebaseCloudSync {
   }
 
   /**
-   * Pulls remote records from Firebase Cloud Firestore to local storage
+   * Pulls remote records from Firebase Cloud Firestore to local storage for the authenticated user only
    */
   public static async pullCategory(
     dataType: FirebaseDataType,
-    userId: string = 'rashed01'
+    userId?: string | null
   ): Promise<{ success: boolean; data?: any; error?: string }> {
+    const validUserId = resolveActiveUserId(userId);
+    if (!validUserId) {
+      return { success: false, error: 'Unauthenticated session — cloud pull blocked.' };
+    }
+
     try {
-      const url = `${BASE_URL}/users/${userId}/data/${dataType}?key=${FIREBASE_CONFIG.apiKey}`;
+      const url = `${BASE_URL}/users/${validUserId}/data/${dataType}?key=${FIREBASE_CONFIG.apiKey}`;
       const res = await fetch(url, { method: 'GET' });
 
       if (!res.ok) {
@@ -109,15 +144,18 @@ export class FirebaseCloudSync {
               : 0;
 
             const remoteAccounts = Array.isArray(parsed) ? parsed : [];
-            const remoteTotal = remoteAccounts.reduce((sum: number, a: any) => sum + (a.currentBalance || 0), 0);
+            const remoteTotal = remoteAccounts.reduce(
+              (sum: number, a: any) => sum + (a.currentBalance || 0),
+              0
+            );
 
-            // If local has positive balances and remote is empty or 0, NEVER overwrite!
+            // If local has positive balances for this user and remote is empty or 0, preserve local
             if (localTotal > 0 && remoteTotal === 0) {
-              this.pushCategory('bank_accounts', localAccounts, userId);
+              this.pushCategory('bank_accounts', localAccounts, validUserId);
               return { success: true, data: localAccounts };
             }
 
-            // Non-destructive merge
+            // Non-destructive merge for the same authenticated user
             const mergedMap = new Map<string, any>();
             if (Array.isArray(localAccounts)) {
               localAccounts.forEach((a: any) => mergedMap.set(a.id, a));
@@ -150,6 +188,12 @@ export class FirebaseCloudSync {
             return { success: true, data: merged };
           } else {
             window.localStorage.setItem(localKey, JSON.stringify(parsed));
+            if (dataType === 'paper_assets') {
+              window.localStorage.setItem('mh_paper_assets', JSON.stringify(parsed));
+              try {
+                window.dispatchEvent(new Event('mh_paper_assets_updated'));
+              } catch (e) {}
+            }
           }
         }
         return { success: true, data: parsed };
@@ -162,11 +206,16 @@ export class FirebaseCloudSync {
   }
 
   /**
-   * Full Backup to Cloud: Syncs all local storage to Firebase Cloud
+   * Full Backup to Cloud: Syncs all local storage to Firebase Cloud for the authenticated user
    */
   public static async syncAllLocalToCloud(
-    userId: string = 'rashed01'
+    userId?: string | null
   ): Promise<{ success: boolean; syncedCount: number; errors: string[] }> {
+    const validUserId = resolveActiveUserId(userId);
+    if (!validUserId) {
+      return { success: false, syncedCount: 0, errors: ['Not signed in'] };
+    }
+
     let syncedCount = 0;
     const errors: string[] = [];
 
@@ -176,7 +225,7 @@ export class FirebaseCloudSync {
         if (raw) {
           try {
             const parsed = JSON.parse(raw);
-            const res = await this.pushCategory(dataType as FirebaseDataType, parsed, userId);
+            const res = await this.pushCategory(dataType as FirebaseDataType, parsed, validUserId);
             if (res.success) syncedCount++;
             else if (res.error) errors.push(`${dataType}: ${res.error}`);
           } catch (e: any) {
@@ -190,16 +239,21 @@ export class FirebaseCloudSync {
   }
 
   /**
-   * Full Restore from Cloud: Restores all records from Firebase Firestore
+   * Full Restore from Cloud: Restores all records from Firebase Firestore for the authenticated user
    */
   public static async restoreAllFromCloud(
-    userId: string = 'rashed01'
+    userId?: string | null
   ): Promise<{ success: boolean; restoredCount: number; errors: string[] }> {
+    const validUserId = resolveActiveUserId(userId);
+    if (!validUserId) {
+      return { success: false, restoredCount: 0, errors: ['Not signed in'] };
+    }
+
     let restoredCount = 0;
     const errors: string[] = [];
 
     for (const dataType of Object.keys(STORAGE_MAP)) {
-      const res = await this.pullCategory(dataType as FirebaseDataType, userId);
+      const res = await this.pullCategory(dataType as FirebaseDataType, validUserId);
       if (res.success && res.data) {
         restoredCount++;
       } else if (res.error) {

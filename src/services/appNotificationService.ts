@@ -6,6 +6,7 @@
  */
 
 import { SanchaypatraEarningsService } from './sanchaypatraEarningsService';
+import { PaperAssetsManager } from './paperAssetsManager';
 import { getStoredSchedules, ScheduledItem } from '../components/screens/ScheduleScreen';
 
 export const NOTIF_DISMISSED_KEY = 'mh_dismissed_notification_ids';
@@ -217,6 +218,50 @@ export class AppNotificationService {
             couponIds,
             targetAccount: first.linkedBankName || 'Sonali Bank PLC',
           });
+        }
+      }
+    } catch (e) {}
+
+    // 1B. Fixed Deposit (FDR) & Monthly DPS Profit Deposit Dates and Maturity Dates
+    try {
+      const depositSchedule = PaperAssetsManager.getProfitDepositAndMaturitySchedule();
+      for (const row of depositSchedule) {
+        if (row.assetType === 'FDR') {
+          const fdrNotifId = `notif_fdr_${row.id}_${row.nextProfitOrDepositDate}`;
+          if (!dismissedSet.has(fdrNotifId) && row.daysUntilNextDate >= -15 && row.daysUntilNextDate <= 14) {
+            const isDue = row.daysUntilNextDate <= 0;
+            items.push({
+              id: fdrNotifId,
+              type: 'sanchaypatra',
+              title: `🏦 FDR Profit / Maturity: ${row.bankName} (#${row.referenceNumber})`,
+              message: isDue
+                ? `FDR Profit Deposit Date reached (${row.nextProfitOrDepositDate}, ${row.depositScheduleLabel})! Net Profit: ৳${row.netProfitPerPayout.toLocaleString('en-IN')}.`
+                : `FDR Profit / Maturity in ${row.daysUntilNextDate} days on ${row.nextProfitOrDepositDate} (${row.depositScheduleLabel}). Net Profit: ৳${row.netProfitPerPayout.toLocaleString('en-IN')}.`,
+              amount: row.netProfitPerPayout,
+              dateStr: row.nextProfitOrDepositDate,
+              daysRemaining: row.daysUntilNextDate,
+              urgency: isDue ? 'critical' : row.daysUntilNextDate <= 5 ? 'warning' : 'normal',
+              targetAccount: row.bankName,
+            });
+          }
+        } else if (row.assetType === 'DPS') {
+          const dpsNotifId = `notif_dps_${row.id}_${row.nextProfitOrDepositDate}`;
+          if (!dismissedSet.has(dpsNotifId) && row.daysUntilNextDate >= -5 && row.daysUntilNextDate <= 5) {
+            const isDue = row.daysUntilNextDate <= 0;
+            items.push({
+              id: dpsNotifId,
+              type: 'bill',
+              title: `📈 DPS Monthly Deposit: ${row.bankName} (#${row.referenceNumber})`,
+              message: isDue
+                ? `DPS Monthly Installment of ৳${row.netProfitPerPayout.toLocaleString('en-IN')} is due today (${row.depositDayOrdinal} of month)!`
+                : `DPS Installment of ৳${row.netProfitPerPayout.toLocaleString('en-IN')} due in ${row.daysUntilNextDate} days (on ${row.nextProfitOrDepositDate}).`,
+              amount: row.netProfitPerPayout,
+              dateStr: row.nextProfitOrDepositDate,
+              daysRemaining: row.daysUntilNextDate,
+              urgency: isDue ? 'critical' : 'warning',
+              targetAccount: row.bankName,
+            });
+          }
         }
       }
     } catch (e) {}

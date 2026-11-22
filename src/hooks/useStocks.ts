@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { StockHolding, calculatePortfolioSummary } from '../finance/stocks';
 
 const STOCKS_STORAGE_KEY = 'money_honey_user_stocks';
@@ -7,13 +7,15 @@ export const useStocks = () => {
   const [stocks, setStocks] = useState<StockHolding[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load stocks on mount
-  useEffect(() => {
+  const loadFromStorage = useCallback(() => {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const raw = window.localStorage.getItem(STOCKS_STORAGE_KEY);
         if (raw) {
-          setStocks(JSON.parse(raw));
+          const parsed = JSON.parse(raw);
+          setStocks(Array.isArray(parsed) ? parsed : []);
+        } else {
+          setStocks([]);
         }
       }
     } catch (e) {
@@ -23,7 +25,18 @@ export const useStocks = () => {
     }
   }, []);
 
-  // Save stocks to persistent local device storage
+  useEffect(() => {
+    loadFromStorage();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mh_user_stocks_updated', loadFromStorage);
+      window.addEventListener('mh_user_switched', loadFromStorage);
+      return () => {
+        window.removeEventListener('mh_user_stocks_updated', loadFromStorage);
+        window.removeEventListener('mh_user_switched', loadFromStorage);
+      };
+    }
+  }, [loadFromStorage]);
+
   const saveStocks = (newStocks: StockHolding[]) => {
     setStocks(newStocks);
     try {
@@ -65,5 +78,6 @@ export const useStocks = () => {
     addStock,
     updateStockPrice,
     deleteStock,
+    reloadStocks: loadFromStorage,
   };
 };

@@ -172,11 +172,10 @@ export class TransactionManager {
   /**
    * Saves accounts list to storage, vault backup, and triggers cloud sync
    */
-  public static saveAccounts(accounts: BankAccountItem[], userId: string = 'rashed01'): void {
+  public static saveAccounts(accounts: BankAccountItem[], userId?: string): void {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(accounts));
-        // Also persist vault backup so accounts can never be lost
         window.localStorage.setItem('mh_user_bank_accounts_vault_backup', JSON.stringify(accounts));
       }
       FirebaseSyncService.pushCategory(userId, 'bank_accounts', accounts);
@@ -184,13 +183,52 @@ export class TransactionManager {
     } catch (e) {}
   }
 
+  private static isOwnerAccountSession(): boolean {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        if (window.localStorage.getItem('mh_fresh_slate_user') === 'true') {
+          return false;
+        }
+        const rawSession = window.localStorage.getItem('money_honey_user_session');
+        if (rawSession) {
+          const parsed = JSON.parse(rawSession);
+          return parsed && String(parsed.id).trim().toLowerCase() === 'rashed01';
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
+
   /**
-   * Returns accounts, ensuring Cash in Hand and Sonali Bank exist with healthy balances
+   * Returns accounts for the current user.
+   * For new/other users, only a ৳0 Cash in Hand wallet is provided until they add their own banks.
+   * For owner 'rashed01', preserves authentic Cash in Hand and Sonali Bank PLC accounts.
    */
   public static getAccountsWithCash(): BankAccountItem[] {
     let list = this.getRawAccounts();
+    const isOwner = this.isOwnerAccountSession();
 
-    // If list is empty or total balance is 0, check vault backup first
+    if (!isOwner) {
+      const hasCash = list.some(
+        (a) => a.id === CASH_IN_HAND_ID || a.accountType === 'Physical Cash'
+      );
+      if (!hasCash) {
+        const emptyCash: BankAccountItem = {
+          id: CASH_IN_HAND_ID,
+          bankName: 'Cash in Hand',
+          accountName: 'Physical Cash Wallet',
+          accountNumber: 'CASH-VAULT',
+          accountType: 'Physical Cash',
+          currentBalance: 0,
+          branch: 'Physical Wallet',
+          color: '#10B981',
+        };
+        list = [emptyCash, ...list];
+      }
+      return list;
+    }
+
+    // Owner ('rashed01') session: check vault backup if empty
     if (list.length === 0 || list.every((a) => (a.currentBalance || 0) === 0)) {
       try {
         if (typeof window !== 'undefined' && window.localStorage) {
@@ -215,7 +253,6 @@ export class TransactionManager {
       list = [{ ...defaultCashInHandAccount }, ...list];
       changed = true;
     } else {
-      // If Cash in Hand exists but has 0 balance, restore authentic starting balance
       const cashIdx = list.findIndex((a) => a.id === CASH_IN_HAND_ID || a.accountType === 'Physical Cash');
       if (cashIdx >= 0 && (list[cashIdx].currentBalance || 0) <= 0) {
         list[cashIdx] = { ...list[cashIdx], currentBalance: defaultCashInHandAccount.currentBalance };
@@ -230,7 +267,6 @@ export class TransactionManager {
       list = [...list, { ...defaultSonaliBankAccount }];
       changed = true;
     } else {
-      // If Sonali exists but has 0 balance, restore authentic starting balance
       const sonaliIdx = list.findIndex(
         (a) => a.bankName?.toLowerCase().includes('sonali') || a.accountNumber === 'SONALI-0102030405'
       );

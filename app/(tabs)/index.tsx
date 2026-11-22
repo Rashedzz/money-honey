@@ -117,18 +117,29 @@ export default function MasterDashboardScreen() {
     setStoredData('mh_user_birthdate', newDob);
   };
 
-  const { syncStatus, lastSyncedAt, isSyncing, syncNow } = useAutoCloudSync(user?.id || 'rashed01');
+  const reloadAllUserStores = () => {
+    setBankAccounts(TransactionManager.getAccountsWithCash());
+    setExpensesState(TransactionManager.getStoredExpenses());
+    setIncomesState(TransactionManager.getStoredIncomes());
+    setPaperSummary(PaperAssetsManager.getSummary());
+    setPaperSchedule(PaperAssetsManager.getProfitDepositAndMaturitySchedule());
+    setAssetsState(getStoredData('mh_user_assets', []));
+    setCashListState(getStoredData('mh_user_cash', []));
+    setLoanListState(getStoredData('mh_user_loans', []));
+    setPoliciesState(getStoredData('mh_user_policies', []));
+    setBirthdaysState(getStoredData('mh_user_birthdays', []));
+    setSchedulesState(getStoredData('mh_user_schedules', []));
+  };
+
+  const { syncStatus, lastSyncedAt, isSyncing, syncNow } = useAutoCloudSync(
+    user?.id || null,
+    reloadAllUserStores
+  );
   const [bankAccounts, setBankAccounts] = useState<BankAccountItem[]>(() => {
-    const raw = getStoredBankAccounts();
-    const total = raw.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
-    if (raw.length <= 1 || total === 0) {
-      const recovered = AccountRecoveryService.recoverAccounts(false);
-      return recovered.accounts;
-    }
-    return raw;
+    return TransactionManager.getAccountsWithCash();
   });
 
-  // Master State - Clean slate without dummy data, persisted to local device storage
+  // Master State - Isolated per authenticated user
   const [assets, setAssetsState] = useState<AssetItem[]>(() => getStoredData('mh_user_assets', []));
   const [cashList, setCashListState] = useState<any[]>(() => getStoredData('mh_user_cash', []));
   const [loanList, setLoanListState] = useState<any[]>(() => getStoredData('mh_user_loans', []));
@@ -138,16 +149,14 @@ export default function MasterDashboardScreen() {
   const [birthdays, setBirthdaysState] = useState<BirthdayEvent[]>(() => getStoredData('mh_user_birthdays', []));
   const [schedules, setSchedulesState] = useState<ScheduleEvent[]>(() => getStoredData('mh_user_schedules', []));
   const [paperSummary, setPaperSummary] = useState(() => PaperAssetsManager.getSummary());
+  const [paperSchedule, setPaperSchedule] = useState(() =>
+    PaperAssetsManager.getProfitDepositAndMaturitySchedule()
+  );
 
-  // Sync bank accounts, paper savings, and cash flows when tab changes or transactions happen
+  // Sync bank accounts, paper savings, and cash flows when tab or user changes
   useEffect(() => {
-    if (activeTab === 'dashboard' || activeTab === 'register' || activeTab === 'paper_assets') {
-      setBankAccounts(TransactionManager.getAccountsWithCash());
-      setExpensesState(TransactionManager.getStoredExpenses());
-      setIncomesState(TransactionManager.getStoredIncomes());
-      setPaperSummary(PaperAssetsManager.getSummary());
-    }
-  }, [activeTab]);
+    reloadAllUserStores();
+  }, [activeTab, user?.id]);
 
   useEffect(() => {
     const handleBalanceChanged = () => {
@@ -155,15 +164,23 @@ export default function MasterDashboardScreen() {
       setExpensesState(TransactionManager.getStoredExpenses());
       setIncomesState(TransactionManager.getStoredIncomes());
       setPaperSummary(PaperAssetsManager.getSummary());
+      setPaperSchedule(PaperAssetsManager.getProfitDepositAndMaturitySchedule());
     };
     const unsub1 = subscribeToBalanceUpdates(handleBalanceChanged);
     const unsub2 = PaperAssetsManager.subscribe(() => {
       setPaperSummary(PaperAssetsManager.getSummary());
+      setPaperSchedule(PaperAssetsManager.getProfitDepositAndMaturitySchedule());
       setBankAccounts(TransactionManager.getAccountsWithCash());
     });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mh_user_switched', reloadAllUserStores);
+    }
     return () => {
       unsub1();
       unsub2();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('mh_user_switched', reloadAllUserStores);
+      }
     };
   }, []);
 
@@ -226,11 +243,27 @@ export default function MasterDashboardScreen() {
   const [firebaseModalVisible, setFirebaseModalVisible] = useState(false);
   const [notificationModalVisible, setNotificationModalVisible] = useState(false);
   const [pendingNotifCount, setPendingNotifCount] = useState(0);
+  const [topUrgentAlertTitle, setTopUrgentAlertTitle] = useState<string>('');
+  const [attentionBannerDismissed, setAttentionBannerDismissed] = useState(false);
 
   const calculatePendingNotifs = () => {
     try {
-      const count = AppNotificationService.getActiveNotificationCount();
+      if (!user) {
+        setPendingNotifCount(0);
+        setTopUrgentAlertTitle('');
+        return;
+      }
+      const activeList = AppNotificationService.getActiveNotifications();
+      const count = activeList.length;
       setPendingNotifCount(count);
+      setTopUrgentAlertTitle(activeList[0]?.title || '');
+      if (count > 0) {
+        // Proactively ring attention alert chime when financial notifications require user attention
+        SoundService.triggerProactiveAttentionAlert(
+          count,
+          `${count} active financial alert(s): ${activeList[0]?.title || 'Check Money-Honey'}`
+        );
+      }
     } catch (e) {
       setPendingNotifCount(0);
     }
@@ -241,12 +274,14 @@ export default function MasterDashboardScreen() {
     if (typeof window !== 'undefined') {
       window.addEventListener('mh_notifications_updated', calculatePendingNotifs);
       window.addEventListener('mh_sanchaypatra_coupon_updated', calculatePendingNotifs);
+      window.addEventListener('mh_paper_assets_updated', calculatePendingNotifs);
       return () => {
         window.removeEventListener('mh_notifications_updated', calculatePendingNotifs);
         window.removeEventListener('mh_sanchaypatra_coupon_updated', calculatePendingNotifs);
+        window.removeEventListener('mh_paper_assets_updated', calculatePendingNotifs);
       };
     }
-  }, []);
+  }, [user?.id]);
 
   // Computed Values - Harmonized with AccountsScreen storage
   const totalBankBalances = bankAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
@@ -319,11 +354,13 @@ export default function MasterDashboardScreen() {
     totalLoans;
 
   const handleUniversalSave = (type: EntryType, data: any) => {
-    const currentUid = user?.id || 'rashed01';
+    const currentUid = user?.id || null;
     if (type === 'fdr' || type === 'dps' || type === 'sanchaypatra') {
       setPaperSummary(PaperAssetsManager.getSummary());
+      setPaperSchedule(PaperAssetsManager.getProfitDepositAndMaturitySchedule());
       setBankAccounts(TransactionManager.getAccountsWithCash());
       setExpensesState(TransactionManager.getStoredExpenses());
+      FirebaseSyncService.pushCategory(currentUid, 'paper_assets', PaperAssetsManager.getStoredPaperAssets());
     } else if (type === 'asset') {
       setAssets((prev: any) => {
         const next = [data, ...prev];
@@ -427,7 +464,7 @@ export default function MasterDashboardScreen() {
             onOpenAuthModal={openAuthModal}
             isCollapsed={isSidebarCollapsed}
             onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-            userProfile={user || { name: 'Rashed Zaman', avatar: '👨‍💼', id: 'rashed01' }}
+            userProfile={user || { name: 'Sign In Required', avatar: '🔒', id: 'guest' }}
             isOnline={isOnline}
             pendingNotifCount={pendingNotifCount}
             onOpenVoiceInput={() => setVoiceModalVisible(true)}
@@ -473,43 +510,41 @@ export default function MasterDashboardScreen() {
                 ) : (
                   <Ionicons name="person-circle-outline" size={18} color="#334155" />
                 )}
-                {isDesktop && (
-                  <Text style={styles.authHeaderBtnText}>
-                    @{user?.id || 'rashed01'}
-                  </Text>
-                )}
+                <Text style={styles.authHeaderBtnText}>
+                  {user ? `@${user.id}` : 'Sign In'}
+                </Text>
               </TouchableOpacity>
 
               {/* Cloud Sync Status Indicator */}
-              <TouchableOpacity
-                style={styles.syncStatusPill}
-                onPress={syncNow}
-                activeOpacity={0.8}
-              >
-                <View
-                  style={[
-                    styles.syncDot,
-                    { backgroundColor: syncStatus === 'synced' ? '#16A34A' : syncStatus === 'syncing' ? '#F59E0B' : '#94A3B8' },
-                  ]}
-                />
-                {isDesktop && (
-                  <Text style={styles.syncStatusText}>
-                    {isSyncing ? 'Syncing...' : lastSyncedAt ? 'Cloud Synced' : 'Sync'}
-                  </Text>
-                )}
-              </TouchableOpacity>
-
-              {/* Desktop Install App Button */}
-              {isDesktop && (
+              {user && (
                 <TouchableOpacity
-                  style={styles.utilityOutlineBtn}
-                  onPress={() => setQrModalVisible(true)}
+                  style={styles.syncStatusPill}
+                  onPress={syncNow}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="phone-portrait-outline" size={15} color="#475569" />
-                  <Text style={styles.utilityOutlineBtnText}>Install App</Text>
+                  <View
+                    style={[
+                      styles.syncDot,
+                      { backgroundColor: syncStatus === 'synced' ? '#16A34A' : syncStatus === 'syncing' ? '#F59E0B' : '#94A3B8' },
+                    ]}
+                  />
+                  {isDesktop && (
+                    <Text style={styles.syncStatusText}>
+                      {isSyncing ? 'Syncing...' : lastSyncedAt ? 'Cloud Synced' : 'Sync'}
+                    </Text>
+                  )}
                 </TouchableOpacity>
               )}
+
+              {/* Easy 1-Tap QR Code & Share App Button (Visible on Both Mobile & Laptop) */}
+              <TouchableOpacity
+                style={styles.utilityOutlineBtn}
+                onPress={() => setQrModalVisible(true)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="qr-code-outline" size={15} color="#0F172A" />
+                <Text style={styles.utilityOutlineBtnText}>{isDesktop ? 'QR / Share App' : 'QR'}</Text>
+              </TouchableOpacity>
 
               {/* Voice Data Input Button */}
               <TouchableOpacity
@@ -523,9 +558,11 @@ export default function MasterDashboardScreen() {
 
               {/* Notification Center Alerts Bell */}
               <TouchableOpacity
-                style={styles.utilityOutlineBtn}
+                style={[
+                  styles.utilityOutlineBtn,
+                  pendingNotifCount > 0 && { backgroundColor: '#FFFBEB', borderColor: '#F59E0B' },
+                ]}
                 onPress={() => {
-                  SoundService.playNotificationChime();
                   setNotificationModalVisible(true);
                 }}
                 activeOpacity={0.8}
@@ -533,11 +570,11 @@ export default function MasterDashboardScreen() {
                 <Ionicons
                   name={pendingNotifCount > 0 ? 'notifications' : 'notifications-outline'}
                   size={15}
-                  color={pendingNotifCount > 0 ? '#0F172A' : '#475569'}
+                  color={pendingNotifCount > 0 ? '#D97706' : '#475569'}
                 />
                 {isDesktop && <Text style={styles.utilityOutlineBtnText}>Alerts</Text>}
                 {pendingNotifCount > 0 && (
-                  <View style={styles.notifBadge}>
+                  <View style={[styles.notifBadge, { backgroundColor: '#DC2626' }]}>
                     <Text style={styles.notifBadgeText}>{pendingNotifCount}</Text>
                   </View>
                 )}
@@ -554,6 +591,58 @@ export default function MasterDashboardScreen() {
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Proactive Attention Alert Strip (Automatic Sound + Visual Attention Banner) */}
+          {user && pendingNotifCount > 0 && !attentionBannerDismissed && (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                backgroundColor: '#FFFBEB',
+                borderBottomWidth: 1,
+                borderBottomColor: '#FDE68A',
+                paddingHorizontal: Spacing.lg,
+                paddingVertical: 8,
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <TouchableOpacity
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}
+                onPress={() => setNotificationModalVisible(true)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="notifications" size={16} color="#D97706" />
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#92400E', flex: 1 }} numberOfLines={1}>
+                  🔔 {pendingNotifCount} Financial Alert{pendingNotifCount > 1 ? 's' : ''} Ready:{' '}
+                  <Text style={{ fontWeight: '600' }}>{topUrgentAlertTitle || 'Profit deposit or bill due'}</Text>
+                </Text>
+              </TouchableOpacity>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <TouchableOpacity
+                  style={{
+                    backgroundColor: '#0F172A',
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: Radius.full,
+                  }}
+                  onPress={() => setNotificationModalVisible(true)}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>
+                    View & Deposit
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setAttentionBannerDismissed(true)}
+                  style={{ padding: 4 }}
+                >
+                  <Ionicons name="close" size={16} color="#92400E" />
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
 
           {/* Screen Routing */}
           {activeTab === 'register' && (
@@ -712,7 +801,7 @@ export default function MasterDashboardScreen() {
                 </TouchableOpacity>
               </View>
 
-              {/* 3. Savings Vault Card: FDR, DPS & Sanchaypatra (Direct 1-Tap Access) */}
+              {/* 3. All Financial Investments At A Glance & Profit Deposit Schedule */}
               <View style={styles.fullWidthBox}>
                 <View style={styles.whiteCard}>
                   <View style={styles.stockCardContent}>
@@ -721,20 +810,22 @@ export default function MasterDashboardScreen() {
                         <View style={[styles.stockIconBadge, { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' }]}>
                           <Ionicons name="shield-checkmark" size={16} color="#0F172A" />
                         </View>
-                        <Text style={styles.stockCardHeaderTitle}>SAVINGS VAULT: FDR, DPS & SANCHAYPATRA</Text>
+                        <Text style={styles.stockCardHeaderTitle}>
+                          ALL MY FINANCIAL INVESTMENTS AT A GLANCE & PROFIT SCHEDULE
+                        </Text>
                       </View>
                       <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
                         <Text style={styles.stockCardAmount}>
-                          ৳ {paperSummary.totalCapital.toLocaleString('en-IN')}
+                          ৳ {(paperSummary.totalCapital + stockSummary.currentValue + assetSummary.totalAssetValuation).toLocaleString('en-IN')}
                         </Text>
                         <View style={{ backgroundColor: '#F8FAFC', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, borderWidth: 1, borderColor: '#E2E8F0' }}>
                           <Text style={{ fontSize: 13, fontWeight: '800', color: '#334155' }}>
-                            (৳ {(paperSummary.totalCapital / 100000).toFixed(2)} Lakhs)
+                            (৳ {((paperSummary.totalCapital + stockSummary.currentValue + assetSummary.totalAssetValuation) / 100000).toFixed(2)} Lakhs Total Invested Wealth)
                           </Text>
                         </View>
                       </View>
                       <Text style={styles.stockCardSub}>
-                        Est. Net Monthly Profit: +৳ {paperSummary.monthlyNetYield.toLocaleString('en-IN')}/mo (after source tax) • {paperSummary.totalCount} Active Certificates & Schemes
+                        Savings Vault (Sanchaypatra, FDR, DPS): ৳ {paperSummary.totalCapital.toLocaleString('en-IN')} • Monthly Passive Profit: +৳ {(paperSummary.monthlyNetYield + assetSummary.totalMonthlyAssetIncome).toLocaleString('en-IN')}/mo
                       </Text>
                     </View>
 
@@ -774,40 +865,146 @@ export default function MasterDashboardScreen() {
                     </View>
                   </View>
 
+                  {/* 5 Investment Classes At-A-Glance Grid */}
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 12 }}>
                     <TouchableOpacity
-                      style={{ flex: 1, minWidth: 150, backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' }}
-                      onPress={() => setActiveTab('paper_assets')}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Fixed Deposits (FDR)</Text>
-                      <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
-                        ৳ {paperSummary.fdrTotal.toLocaleString('en-IN')}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>{paperSummary.fdrCount} active receipts</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={{ flex: 1, minWidth: 150, backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' }}
-                      onPress={() => setActiveTab('paper_assets')}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Monthly DPS Schemes</Text>
-                      <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
-                        ৳ {paperSummary.dpsTotal.toLocaleString('en-IN')}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>{paperSummary.dpsCount} running schemes</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={{ flex: 1, minWidth: 150, backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' }}
+                      style={{ flex: 1, minWidth: 155, backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' }}
                       onPress={() => setActiveTab('paper_assets')}
                     >
                       <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Govt. Sanchaypatra</Text>
                       <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
                         ৳ {paperSummary.sanchaypatraTotal.toLocaleString('en-IN')}
                       </Text>
-                      <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>{paperSummary.sanchaypatraCount} certificates</Text>
+                      <Text style={{ fontSize: 11, color: '#16A34A', fontWeight: '700', marginTop: 2 }}>
+                        {paperSummary.sanchaypatraCount} certificates • 3-Mo Profit
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={{ flex: 1, minWidth: 155, backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' }}
+                      onPress={() => setActiveTab('paper_assets')}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Fixed Deposits (FDR)</Text>
+                      <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
+                        ৳ {paperSummary.fdrTotal.toLocaleString('en-IN')}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                        {paperSummary.fdrCount} active FDRs
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={{ flex: 1, minWidth: 155, backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' }}
+                      onPress={() => setActiveTab('paper_assets')}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Monthly DPS Schemes</Text>
+                      <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
+                        ৳ {paperSummary.dpsTotal.toLocaleString('en-IN')}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                        {paperSummary.dpsCount} running schemes
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={{ flex: 1, minWidth: 155, backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' }}
+                      onPress={() => setActiveTab('stocks')}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Stock Market (DSE/CSE)</Text>
+                      <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
+                        ৳ {stockSummary.currentValue.toLocaleString('en-IN')}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: stockSummary.isProfitable ? '#16A34A' : '#DC2626', fontWeight: '700', marginTop: 2 }}>
+                        {stockSummary.totalHoldingsCount} stocks ({stockSummary.isProfitable ? '+' : ''}{stockSummary.totalGainLossPercent.toFixed(1)}%)
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={{ flex: 1, minWidth: 155, backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 10, borderWidth: 1, borderColor: '#E2E8F0' }}
+                      onPress={() => setActiveTab('physical_assets')}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Land, Flat & Gold</Text>
+                      <Text style={{ fontSize: 15, fontWeight: '900', color: '#0F172A', marginTop: 2 }}>
+                        ৳ {assetSummary.totalAssetValuation.toLocaleString('en-IN')}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                        {assets.length} physical assets
+                      </Text>
                     </TouchableOpacity>
                   </View>
+
+                  {/* Schedule of Profit Deposit Dates (Day of Month) & Maturity Dates */}
+                  {paperSchedule.length > 0 && (
+                    <View style={{ marginTop: 14, borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 12 }}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F172A', letterSpacing: 0.4 }}>
+                          🗓️ SCHEDULE OF PROFIT DEPOSIT DATES (DAY OF MONTH) & MATURITY DATES
+                        </Text>
+                        <TouchableOpacity onPress={() => setActiveTab('paper_assets')}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F172A' }}>
+                            View Full Schedule ({paperSchedule.length}) →
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      <View style={{ gap: 6 }}>
+                        {paperSchedule.slice(0, 6).map((row) => (
+                          <TouchableOpacity
+                            key={`dash-sch-${row.id}`}
+                            onPress={() => setActiveTab('paper_assets')}
+                            activeOpacity={0.8}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              backgroundColor: row.daysUntilNextDate <= 0 ? '#FFFBEB' : '#F8FAFC',
+                              borderWidth: 1,
+                              borderColor: row.daysUntilNextDate <= 0 ? '#FDE68A' : '#E2E8F0',
+                              borderRadius: Radius.md,
+                              paddingHorizontal: 10,
+                              paddingVertical: 8,
+                              flexWrap: 'wrap',
+                              gap: 8,
+                            }}
+                          >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 220 }}>
+                              <View
+                                style={{
+                                  backgroundColor: '#0F172A',
+                                  borderRadius: 6,
+                                  paddingHorizontal: 7,
+                                  paddingVertical: 4,
+                                  minWidth: 44,
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <Text style={{ fontSize: 11, fontWeight: '900', color: '#FFFFFF' }}>
+                                  {row.depositDayOrdinal}
+                                </Text>
+                              </View>
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F172A' }} numberOfLines={1}>
+                                  {row.assetType} #{row.referenceNumber} • {row.bankName}
+                                </Text>
+                                <Text style={{ fontSize: 11, color: '#64748B' }}>
+                                  Cycle: {row.depositScheduleLabel} • Matures: <Text style={{ fontWeight: '700', color: '#334155' }}>{row.maturityDate}</Text>
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={{ alignItems: 'flex-end' }}>
+                              <Text style={{ fontSize: 13, fontWeight: '900', color: row.isProfitPayout ? '#16A34A' : '#0F172A' }}>
+                                {row.isProfitPayout ? '+' : ''}৳ {row.netProfitPerPayout.toLocaleString('en-IN')}
+                              </Text>
+                              <Text style={{ fontSize: 10.5, fontWeight: '700', color: row.daysUntilNextDate <= 5 ? '#D97706' : '#64748B' }}>
+                                Next: {row.nextProfitOrDepositDate} ({row.daysUntilNextDate <= 0 ? 'Due Now' : `in ${row.daysUntilNextDate}d`})
+                              </Text>
+                            </View>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  )}
                 </View>
               </View>
 
@@ -1105,23 +1302,16 @@ export default function MasterDashboardScreen() {
       {/* PWA Phone Install Modal */}
       <PwaInstallModal visible={qrModalVisible} onClose={() => setQrModalVisible(false)} />
 
-      {/* User ID & Password Auth Modal */}
-      <AuthModal visible={isAuthModalVisible} onClose={closeAuthModal} />
+      {/* User ID & Password Auth Modal (Mandatory Gate when Signed Out / New Device) */}
+      <AuthModal visible={isAuthModalVisible || !user} onClose={closeAuthModal} />
 
       {/* Firebase Cloud Sync Engine Modal */}
       <FirebaseSyncModal
         visible={firebaseModalVisible}
         onClose={() => setFirebaseModalVisible(false)}
-        userId={user?.id || 'rashed01'}
+        userId={user?.id || ''}
         onDataRestored={() => {
-          setAssetsState(getStoredData('mh_user_assets', []));
-          setCashListState(getStoredData('mh_user_cash', []));
-          setLoanListState(getStoredData('mh_user_loans', []));
-          setIncomesState(getStoredData('mh_user_incomes', []));
-          setExpensesState(getStoredData('mh_user_expenses', []));
-          setPoliciesState(getStoredData('mh_user_policies', []));
-          setBirthdaysState(getStoredData('mh_user_birthdays', []));
-          setPaperSummary(PaperAssetsManager.getSummary());
+          reloadAllUserStores();
         }}
       />
 

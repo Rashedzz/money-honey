@@ -93,6 +93,7 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
 
   // Live Stock Market Feed & Session Surveillance
   const {
+    stocks: liveFeedStocks,
     session,
     exchange: selectedExchange,
     setExchange: setSelectedExchange,
@@ -100,6 +101,14 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
     lastRefreshedAt,
     refreshNow,
   } = useLiveStockFeed('ALL');
+
+  const openExternalMarketUrl = (url: string) => {
+    try {
+      if (typeof window !== 'undefined' && window.open) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+    } catch (e) {}
+  };
 
   // Live AI Assistant State
   const [assistantInput, setAssistantInput] = useState(
@@ -214,10 +223,30 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
     Alert.alert('Share Dossier', text);
   };
 
+  // Merge live DSE / CSE feed prices into DSE_STOCK_UNIVERSE
+  const liveFeedMap = new Map(liveFeedStocks.map((lf) => [lf.symbol.toUpperCase(), lf]));
+  const liveMergedUniverse: DseStockItem[] = DSE_STOCK_UNIVERSE.map((item) => {
+    const live = liveFeedMap.get(item.symbol.toUpperCase());
+    if (!live) return item;
+    return {
+      ...item,
+      ltp: live.ltp,
+      change: live.change,
+      changePercent: live.changePercent,
+      high: live.high,
+      low: live.low,
+      open: live.open,
+      volume: live.volume,
+      turnoverCrore: live.turnoverCrore,
+      peRatio: live.peRatio,
+      marginOfSafetyPercent: live.marginOfSafetyPercent,
+    };
+  });
+
   // Screener filter logic
   const exchangeUniverse = selectedExchange === 'ALL'
-    ? DSE_STOCK_UNIVERSE
-    : DSE_STOCK_UNIVERSE.filter((s) => s.exchange === selectedExchange);
+    ? liveMergedUniverse
+    : liveMergedUniverse.filter((s) => s.exchange === selectedExchange);
 
   const filteredStocks = exchangeUniverse.filter((s) => {
     const matchesSearch =
@@ -376,7 +405,49 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
             </Text>
           </View>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                backgroundColor: '#F8FAFC',
+                borderWidth: 1,
+                borderColor: '#CBD5E1',
+                paddingHorizontal: 11,
+                paddingVertical: 8,
+                borderRadius: Radius.full,
+              }}
+              onPress={() => openExternalMarketUrl('https://www.dsebd.org/latest_share_price_scroll_l.php')}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="globe-outline" size={14} color="#0F172A" />
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F172A' }}>
+                Official DSE Board (dsebd.org) ↗
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                backgroundColor: '#F8FAFC',
+                borderWidth: 1,
+                borderColor: '#CBD5E1',
+                paddingHorizontal: 11,
+                paddingVertical: 8,
+                borderRadius: Radius.full,
+              }}
+              onPress={() => openExternalMarketUrl('https://www.cse.com.bd/')}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="open-outline" size={14} color="#0F172A" />
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F172A' }}>
+                Official CSE (cse.com.bd) ↗
+              </Text>
+            </TouchableOpacity>
+
             <TouchableOpacity
               style={[styles.refreshFeedBtn, isRefreshing && styles.refreshFeedBtnDisabled]}
               onPress={refreshNow}
@@ -389,7 +460,7 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
                 color="#FFFFFF"
               />
               <Text style={styles.refreshFeedBtnText}>
-                {isRefreshing ? 'Refreshing...' : '🔄 Refresh Market Data'}
+                {isRefreshing ? 'Syncing DSE...' : 'Sync Actual DSE / CSE Market'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -944,6 +1015,29 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
                           {isStockInComparison(stock.symbol) ? '✓ Comparing' : '⚖️ Compare'}
                         </Text>
                       </TouchableOpacity>
+
+                      {stock.exchange !== 'GLOBAL' && (
+                        <TouchableOpacity
+                          style={[
+                            styles.quickBuyBtn,
+                            {
+                              backgroundColor: '#F8FAFC',
+                              borderWidth: 1,
+                              borderColor: '#CBD5E1',
+                            },
+                          ]}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            openExternalMarketUrl(
+                              `https://www.dsebd.org/displayCompany.php?name=${encodeURIComponent(stock.symbol)}`
+                            );
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#0F172A' }}>
+                            DSE Live ↗
+                          </Text>
+                        </TouchableOpacity>
+                      )}
 
                       <TouchableOpacity
                         style={styles.quickBuyBtn}

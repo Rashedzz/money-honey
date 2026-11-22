@@ -5,15 +5,15 @@ import {
   StyleSheet,
   Modal,
   TouchableOpacity,
-  Image,
   ScrollView,
   Platform,
   Alert,
   Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Typography, Spacing, Radius } from '../../theme';
+import { Colors, Spacing, Radius } from '../../theme';
 import { DynamicMoneyTree } from '../visuals/DynamicMoneyTree';
+import { QrCodeSvg } from '../shared/QrCodeSvg';
 
 interface PwaInstallModalProps {
   visible: boolean;
@@ -28,11 +28,6 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
 
-  // Dynamic QR Code URL using high-reliability QR code image endpoint
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
-    appUrl
-  )}&bgcolor=0F172A&color=22C55E&margin=1`;
-
   const handleCopyLink = () => {
     if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(appUrl);
@@ -42,6 +37,20 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     }
+  };
+
+  const handleShareLink = async () => {
+    if (typeof navigator !== 'undefined' && (navigator as any).share) {
+      try {
+        await (navigator as any).share({
+          title: 'Money-Honey Personal Wealth Suite',
+          text: 'Install Money-Honey and create your own private User ID & empty financial database:',
+          url: appUrl,
+        });
+        return;
+      } catch (e) {}
+    }
+    handleCopyLink();
   };
 
   const [canInstallDirectly, setCanInstallDirectly] = useState(
@@ -70,10 +79,7 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
       try {
         const prompt = (window as any).deferredPWAInstallPrompt;
         prompt.prompt();
-        const choice = await prompt.userChoice;
-        if (choice.outcome === 'accepted') {
-          console.log('User installed Money-Honey standalone PWA');
-        }
+        await prompt.userChoice;
         (window as any).deferredPWAInstallPrompt = null;
         setCanInstallDirectly(false);
       } catch (err) {
@@ -82,7 +88,7 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
     } else {
       Alert.alert(
         'Install Standalone App',
-        'To install as a true standalone app:\n\n• Chrome on Android: Tap top menu (⋮) → tap "Install app" (choose "Install app", NOT "Add to Home screen shortcut").\n• Safari on iPhone: Tap Share (⎋) → tap "Add to Home Screen".\n• Chrome/Edge on Laptop: Click the "Install App" icon (⊕) in the browser address bar.'
+        'To install Money-Honey on your device:\n\n• Chrome on Android: Tap top menu (⋮) → tap "Install app".\n• Safari on iPhone: Tap Share (⎋) → tap "Add to Home Screen".\n• Chrome/Edge on Laptop: Click the "Install App" icon (⊕) in the address bar.'
       );
     }
   };
@@ -94,15 +100,15 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
-              <DynamicMoneyTree size={38} />
+              <DynamicMoneyTree size={36} />
               <View>
-                <Text style={styles.title}>Download & Install App</Text>
-                <Text style={styles.subtitle}>Install as standalone mobile APK or desktop PWA</Text>
+                <Text style={styles.title}>Scan QR Code & Install App</Text>
+                <Text style={styles.subtitle}>Share or install on Mobile & Laptop (Isolated Multi-User DB)</Text>
               </View>
             </View>
 
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={18} color={Colors.textSecondary} />
+              <Ionicons name="close" size={18} color="#475569" />
             </TouchableOpacity>
           </View>
 
@@ -111,111 +117,83 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
             style={{ flex: 1, width: '100%' }}
             contentContainerStyle={styles.body}
           >
-            {/* Action 1: Direct Android APK Download Button */}
-            <TouchableOpacity
-              style={styles.apkDownloadBtn}
-              onPress={handleDownloadApk}
-              activeOpacity={0.85}
-            >
-              <View style={styles.btnIconCol}>
-                <Ionicons name="logo-android" size={26} color="#FFFFFF" />
+            {/* High-Contrast Offline Vector SVG QR Code Card */}
+            <View style={styles.qrCard}>
+              <View style={styles.qrFrame}>
+                <QrCodeSvg value={appUrl} size={204} fgColor="#0F172A" bgColor="#FFFFFF" quietZone={4} />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.apkDownloadBtnTitle}>🤖 Download Android APK (.apk)</Text>
-                <Text style={styles.apkDownloadBtnSub}>Direct standalone offline installer for Android</Text>
-              </View>
-              <Ionicons name="cloud-download-outline" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-
-            {/* Google Play Protect Warning Guide */}
-            <View style={{
-              backgroundColor: '#FEF3C7',
-              borderRadius: 10,
-              padding: 12,
-              marginBottom: 12,
-              borderWidth: 1,
-              borderColor: '#FCD34D',
-            }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <Ionicons name="shield-half" size={16} color="#B45309" />
-                <Text style={{ fontSize: 12, fontWeight: '800', color: '#B45309' }}>
-                  GOOGLE PLAY PROTECT NOTICE (ANDROID APK)
-                </Text>
-              </View>
-              <Text style={{ fontSize: 11, color: '#78350F', lineHeight: 16 }}>
-                When installing the downloaded APK, if Google Play Protect warns: <Text style={{ fontWeight: '800' }}>"Unrecognized app"</Text> or <Text style={{ fontWeight: '800' }}>"Blocked by Play Protect"</Text>, tap <Text style={{ fontWeight: '800', textDecorationLine: 'underline' }}>"More details"</Text> and then tap <Text style={{ fontWeight: '800', textDecorationLine: 'underline' }}>"Install anyway"</Text>. This is standard for private build APKs not uploaded to the public Play Store.
+              <Text style={styles.scanTitle}>Scan with Any Phone Camera</Text>
+              <Text style={styles.scanHint}>
+                Opens Money-Honey directly on Android or iPhone. Every new user creates their own User ID & Password with a 100% empty private database.
               </Text>
             </View>
 
-            {/* Action 2: Direct 1-Click PWA Install Button */}
+            {/* URL Copy & Share Bar */}
+            <View style={styles.urlBox}>
+              <Text style={styles.urlText} numberOfLines={1}>
+                {appUrl}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <TouchableOpacity style={styles.copyBtn} onPress={handleCopyLink}>
+                  <Ionicons
+                    name={copied ? 'checkmark' : 'copy-outline'}
+                    size={14}
+                    color="#FFFFFF"
+                  />
+                  <Text style={styles.copyBtnText}>{copied ? 'Copied!' : 'Copy'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.shareBtn} onPress={handleShareLink}>
+                  <Ionicons name="share-social-outline" size={14} color="#0F172A" />
+                  <Text style={styles.shareBtnText}>Share</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Action 1: Direct 1-Click PWA Install Button */}
             <TouchableOpacity
               style={styles.directInstallBtn}
               onPress={handleDirectInstall}
               activeOpacity={0.85}
             >
               <View style={styles.btnIconCol}>
-                <Ionicons name="globe-outline" size={24} color="#FFFFFF" />
+                <Ionicons name="phone-portrait-outline" size={22} color="#FFFFFF" />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.directInstallBtnText}>
-                  {canInstallDirectly ? '📲 1-Click Install PWA App Now' : '📲 Install Progressive Web App (PWA)'}
+                  {canInstallDirectly ? '1-Click Install App Now' : 'Install Web & Mobile App (PWA)'}
                 </Text>
-                <Text style={styles.directInstallBtnSub}>Runs full-screen on Mobile, Laptop & Desktop</Text>
+                <Text style={styles.directInstallBtnSub}>Works full-screen offline & online on Android, iPhone & Laptop</Text>
               </View>
               <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
             </TouchableOpacity>
 
-            {/* QR Code Container */}
-            <View style={styles.qrCard}>
-              <Image
-                source={{ uri: qrCodeUrl }}
-                style={styles.qrImage as any}
-                resizeMode="contain"
-              />
-              <Text style={styles.scanHint}>
-                Scan with your phone camera to open & install instantly
+            {/* Action 2: Direct Android APK Download Button */}
+            <TouchableOpacity
+              style={styles.apkDownloadBtn}
+              onPress={handleDownloadApk}
+              activeOpacity={0.85}
+            >
+              <View style={styles.btnIconCol}>
+                <Ionicons name="logo-android" size={22} color="#0F172A" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.apkDownloadBtnTitle}>Download Android APK (.apk)</Text>
+                <Text style={styles.apkDownloadBtnSub}>Standalone Android package from GitHub Releases</Text>
+              </View>
+              <Ionicons name="cloud-download-outline" size={18} color="#0F172A" />
+            </TouchableOpacity>
+
+            {/* Privacy & Multi-User Isolation Notice */}
+            <View style={styles.privacyNoticeBox}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <Ionicons name="lock-closed" size={15} color="#15803D" />
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#15803D' }}>
+                  100% PRIVATE & ISOLATED PER USER
+                </Text>
+              </View>
+              <Text style={{ fontSize: 11.5, color: '#334155', lineHeight: 16 }}>
+                When anyone installs the app via this QR code, they start on the Sign-In / Create Account screen with an empty database. Each user's data is isolated under their own User ID & Password.
               </Text>
-            </View>
-
-            {/* URL Copy Box */}
-            <View style={styles.urlBox}>
-              <Text style={styles.urlText} numberOfLines={1}>
-                {appUrl}
-              </Text>
-              <TouchableOpacity style={styles.copyBtn} onPress={handleCopyLink}>
-                <Ionicons
-                  name={copied ? 'checkmark' : 'copy-outline'}
-                  size={14}
-                  color="#0F172A"
-                />
-                <Text style={styles.copyBtnText}>{copied ? 'Copied!' : 'Copy Link'}</Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Step-by-Step Instructions */}
-            <View style={styles.instructions}>
-              <Text style={styles.instructionHeader}>HOW TO INSTALL AS APP:</Text>
-
-              <View style={styles.stepRow}>
-                <Text style={styles.stepNum}>1</Text>
-                <Text style={styles.stepText}>
-                  <Text style={{ fontWeight: '700', color: Colors.textPrimary }}>Android (Chrome):</Text> Tap the 3 dots (⋮) menu at top right, then tap <Text style={{ color: Colors.primary, fontWeight: '700' }}>"Install app"</Text> (choose "Install app", NOT "Add to Home screen shortcut"). This installs the real standalone app.
-                </Text>
-              </View>
-
-              <View style={styles.stepRow}>
-                <Text style={styles.stepNum}>2</Text>
-                <Text style={styles.stepText}>
-                  <Text style={{ fontWeight: '700', color: Colors.textPrimary }}>iPhone / iPad (Safari):</Text> Tap the Share button (<Ionicons name="share-outline" size={12} color={Colors.textPrimary} />), scroll down and tap <Text style={{ color: Colors.primary, fontWeight: '700' }}>"Add to Home Screen"</Text>.
-                </Text>
-              </View>
-
-              <View style={styles.stepRow}>
-                <Text style={styles.stepNum}>3</Text>
-                <Text style={styles.stepText}>
-                  <Text style={{ fontWeight: '700', color: Colors.textPrimary }}>Laptop / Desktop:</Text> Click the install icon in the address bar to install as a standalone desktop app.
-                </Text>
-              </View>
             </View>
           </ScrollView>
         </View>
@@ -227,7 +205,7 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.75)',
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.md,
@@ -235,21 +213,21 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '96%',
     maxWidth: 480,
-    maxHeight: '90%',
+    maxHeight: '92%',
     backgroundColor: '#FFFFFF',
     borderRadius: Radius.xl,
-    borderWidth: 2,
-    borderColor: '#BAE6FD',
-    padding: Spacing.xl,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: Spacing.lg,
     alignItems: 'center',
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
-    shadowColor: '#0369A1',
-    shadowOffset: { width: 0, height: 4 },
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.15,
-    shadowRadius: 16,
-    elevation: 5,
+    shadowRadius: 20,
+    elevation: 6,
   },
   header: {
     flexDirection: 'row',
@@ -264,126 +242,84 @@ const styles = StyleSheet.create({
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+    flex: 1,
   },
   title: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: '#0F172A',
   },
   subtitle: {
-    fontSize: 12,
-    color: '#0284C7',
+    fontSize: 11.5,
+    color: '#64748B',
     fontWeight: '600',
     marginTop: 1,
   },
   closeBtn: {
     padding: 8,
     borderRadius: Radius.full,
-    backgroundColor: '#F0F9FF',
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#BAE6FD',
+    borderColor: '#E2E8F0',
   },
   body: {
     alignItems: 'center',
     width: '100%',
-  },
-  apkDownloadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#16A34A',
-    width: '100%',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: Radius.lg,
-    marginBottom: Spacing.sm,
-    shadowColor: '#16A34A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  apkDownloadBtnTitle: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '900',
-  },
-  apkDownloadBtnSub: {
-    color: '#DCFCE7',
-    fontSize: 11,
-    marginTop: 2,
-  },
-  btnIconCol: {
-    width: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  directInstallBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: '#0284C7',
-    width: '100%',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: Radius.lg,
-    marginBottom: Spacing.md,
-    shadowColor: '#0284C7',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  directInstallBtnText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  directInstallBtnSub: {
-    color: '#E0F2FE',
-    fontSize: 11,
-    marginTop: 2,
+    paddingBottom: 8,
   },
   qrCard: {
-    backgroundColor: '#F0F9FF',
+    backgroundColor: '#F8FAFC',
     borderRadius: Radius.lg,
     padding: Spacing.md,
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#BAE6FD',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     marginBottom: Spacing.md,
     width: '100%',
   },
-  qrImage: {
-    width: 200,
-    height: 200,
-    borderRadius: Radius.md,
-    marginBottom: Spacing.sm,
+  qrFrame: {
+    padding: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    marginBottom: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  scanTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 4,
   },
   scanHint: {
     textAlign: 'center',
-    color: '#334155',
-    fontSize: 13,
-    lineHeight: 18,
+    color: '#475569',
+    fontSize: 12,
+    lineHeight: 17,
   },
   urlBox: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#F0F9FF',
+    backgroundColor: '#F8FAFC',
     borderRadius: Radius.md,
-    borderWidth: 1.5,
-    borderColor: '#BAE6FD',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     width: '100%',
     marginBottom: Spacing.md,
     gap: 8,
   },
   urlText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: 11.5,
     color: '#0F172A',
     fontWeight: '600',
     fontFamily: Platform.OS === 'web' ? 'monospace' : undefined,
@@ -391,53 +327,88 @@ const styles = StyleSheet.create({
   copyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#0284C7',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    gap: 4,
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: Radius.sm,
   },
   copyBtnText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  instructions: {
+  shareBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radius.sm,
+  },
+  shareBtnText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  directInstallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#0F172A',
     width: '100%',
-    backgroundColor: '#F0F9FF',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: Radius.lg,
+    marginBottom: Spacing.sm,
+  },
+  directInstallBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  directInstallBtnSub: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  apkDownloadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    width: '100%',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: Radius.lg,
+    marginBottom: Spacing.md,
+  },
+  apkDownloadBtnTitle: {
+    color: '#0F172A',
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  apkDownloadBtnSub: {
+    color: '#64748B',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  btnIconCol: {
+    width: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  privacyNoticeBox: {
+    width: '100%',
+    backgroundColor: '#F0FDF4',
     borderRadius: Radius.md,
     borderWidth: 1,
-    borderColor: '#BAE6FD',
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  instructionHeader: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#0369A1',
-    marginBottom: 4,
-    letterSpacing: 0.5,
-  },
-  stepRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  stepNum: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#BAE6FD',
-    color: '#0369A1',
-    fontSize: 10,
-    fontWeight: '800',
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  stepText: {
-    flex: 1,
-    fontSize: 11,
-    color: Colors.textSecondary,
-    lineHeight: 16,
+    borderColor: '#BBF7D0',
+    padding: 12,
   },
 });

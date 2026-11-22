@@ -256,41 +256,45 @@ export class AccountRecoveryService {
 
   /**
    * Complete recovery operation.
-   * Restores accounts with positive balances, updates localStorage, vault backup, and cloud.
+   * Restores accounts with positive balances ONLY for owner 'rashed01'.
+   * For any new or different user, preserves an empty database (৳0 Cash in Hand).
    */
-  public static recoverAccounts(force: boolean = false, userId: string = 'rashed01'): {
+  public static recoverAccounts(force: boolean = false, userId?: string | null): {
     success: boolean;
     accounts: BankAccountItem[];
     message: string;
   } {
     try {
       let currentAccounts: BankAccountItem[] = [];
+      let isOwnerSession = false;
       if (typeof window !== 'undefined' && window.localStorage) {
         const raw = window.localStorage.getItem(BANK_STORAGE_KEY);
         if (raw) currentAccounts = JSON.parse(raw);
+        const isFresh = window.localStorage.getItem('mh_fresh_slate_user') === 'true';
+        const rawSession = window.localStorage.getItem('money_honey_user_session');
+        const activeId = rawSession ? JSON.parse(rawSession)?.id : null;
+        isOwnerSession = !isFresh && String(activeId || '').trim().toLowerCase() === 'rashed01';
       }
 
       const totalBal = currentAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
       const isMissingOrZero = currentAccounts.length <= 1 || totalBal === 0;
 
-      // If the user has opted for a fresh slate (blank portfolio), do NOT force demo balances
-      if (typeof window !== 'undefined' && window.localStorage) {
-        if (window.localStorage.getItem('mh_fresh_slate_user') === 'true') {
-          const freshCash: BankAccountItem[] = currentAccounts.length > 0 ? currentAccounts : [{
-            id: CASH_IN_HAND_ID,
-            bankName: 'Cash in Hand',
-            accountName: 'Cash Wallet',
-            accountNumber: 'CASH-VAULT',
-            accountType: 'Physical Cash',
-            currentBalance: 0,
-            color: '#10B981',
-          }];
-          return {
-            success: true,
-            accounts: freshCash,
-            message: 'Fresh slate mode active — blank portfolio preserved.',
-          };
-        }
+      // If NOT the authenticated owner 'rashed01', NEVER seed Rashed's bank balances!
+      if (!isOwnerSession) {
+        const freshCash: BankAccountItem[] = currentAccounts.length > 0 ? currentAccounts : [{
+          id: CASH_IN_HAND_ID,
+          bankName: 'Cash in Hand',
+          accountName: 'Physical Cash Wallet',
+          accountNumber: 'CASH-VAULT',
+          accountType: 'Physical Cash',
+          currentBalance: 0,
+          color: '#10B981',
+        }];
+        return {
+          success: true,
+          accounts: freshCash,
+          message: 'Isolated user database active — clean portfolio preserved.',
+        };
       }
 
       if (!force && !isMissingOrZero) {
