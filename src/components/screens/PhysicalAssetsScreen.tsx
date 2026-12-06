@@ -1,19 +1,25 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Typography, Spacing, Radius } from '../../theme';
+import { Colors, Spacing, Radius } from '../../theme';
 import { GlassCard } from '../shared/GlassCard';
 import { AssetItem, evaluateAssets } from '../../finance/assetEvaluation';
+import { showAppAlert } from '../shared/GlobalDialogHost';
 
 interface PhysicalAssetsScreenProps {
   assets: AssetItem[];
   onAddAsset: (asset: AssetItem) => void;
+  onOpenAddAsset?: () => void;
+  onDeleteAsset?: (id: string) => void;
 }
 
 export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
   assets,
-  onAddAsset,
+  onOpenAddAsset,
+  onDeleteAsset,
 }) => {
+  const { width } = useWindowDimensions();
+  const isMobile = width < 680;
   const [filter, setFilter] = useState<'ALL' | 'INCOME' | 'IDLE'>('ALL');
   const summary = evaluateAssets(assets);
 
@@ -23,12 +29,24 @@ export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
     return true;
   });
 
+  const handleDelete = (asset: AssetItem) => {
+    if (!onDeleteAsset) return;
+    showAppAlert(
+      'Delete Physical Asset',
+      `Remove "${asset.name}" (৳${asset.currentValuation.toLocaleString('en-IN')}) from your portfolio?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => onDeleteAsset(asset.id) },
+      ]
+    );
+  };
+
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.container} contentContainerStyle={[styles.content, isMobile && { padding: Spacing.md }]}>
       {/* Header Summary */}
-      <GlassCard style={styles.summaryCard} padding={20} glowColor={Colors.primary}>
+      <GlassCard style={styles.summaryCard} padding={isMobile ? 16 : 20} glowColor={Colors.primary}>
         <View style={styles.summaryTop}>
-          <View>
+          <View style={{ flex: 1, minWidth: 200 }}>
             <Text style={styles.summaryLabel}>PHYSICAL & TANGIBLE ASSET PORTFOLIO</Text>
             <Text style={styles.summaryAmount}>
               ৳ {(summary.totalAssetValuation / 10000000).toFixed(2)} Crore
@@ -38,7 +56,7 @@ export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
             </Text>
           </View>
 
-          <View style={styles.yieldBox}>
+          <View style={[styles.yieldBox, isMobile && { alignItems: 'flex-start' }]}>
             <Text style={styles.yieldLabel}>MONTHLY ASSET RENT/YIELD</Text>
             <Text style={styles.yieldVal}>+৳ {summary.totalMonthlyAssetIncome.toLocaleString('en-IN')}/mo</Text>
             <Text style={styles.yieldSub}>{summary.overallAnnualYieldPct}% Annual Net Yield</Text>
@@ -53,30 +71,28 @@ export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
               {summary.incomeGeneratingCount} Generating Rent
             </Text>
           </View>
-          <View style={styles.vLine} />
           <View style={styles.stripCol}>
             <Text style={styles.stripLabel}>IDLE CAPITAL LOCKED</Text>
-            <Text style={[styles.stripVal, { color: Colors.accent }]}>
+            <Text style={[styles.stripVal, { color: '#D97706' }]}>
               ৳ {(summary.totalIdleAssetValuation / 10000000).toFixed(2)} Cr ({summary.idleCapitalPct}%)
             </Text>
           </View>
-          <View style={styles.vLine} />
           <View style={styles.stripCol}>
             <Text style={styles.stripLabel}>IDLE ASSET COUNT</Text>
-            <Text style={[styles.stripVal, { color: Colors.accent }]}>
+            <Text style={[styles.stripVal, { color: '#475569' }]}>
               {summary.idleCount} Non-Income Assets
             </Text>
           </View>
         </View>
       </GlassCard>
 
-      {/* Filter Tabs & Count */}
+      {/* Filter Tabs & Direct Add Button */}
       <View style={styles.filterRow}>
         <View style={styles.filterPills}>
           {[
-            { id: 'ALL', label: `All Assets (${assets.length})` },
-            { id: 'INCOME', label: `⚡ Cash Yielding (${summary.incomeGeneratingCount})` },
-            { id: 'IDLE', label: `⚠️ Idle Capital (${summary.idleCount})` },
+            { id: 'ALL', label: `All (${assets.length})` },
+            { id: 'INCOME', label: `Cash Yielding (${summary.incomeGeneratingCount})` },
+            { id: 'IDLE', label: `Idle Capital (${summary.idleCount})` },
           ].map((f) => (
             <TouchableOpacity
               key={f.id}
@@ -89,57 +105,78 @@ export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
             </TouchableOpacity>
           ))}
         </View>
+
+        {onOpenAddAsset && (
+          <TouchableOpacity style={styles.addAssetBtn} onPress={onOpenAddAsset} activeOpacity={0.85}>
+            <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
+            <Text style={styles.addAssetBtnText}>+ Add Land / Gold / Flat</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Asset List Cards */}
       {filteredAssets.length === 0 ? (
-        <GlassCard style={{ alignItems: 'center', padding: 32 }} padding={32}>
+        <GlassCard style={{ alignItems: 'center', padding: 28 }} padding={28}>
           <Ionicons name="business-outline" size={44} color="#475569" />
-          <Text style={{ fontSize: 17, fontWeight: '800', color: '#0F172A', marginTop: 10 }}>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A', marginTop: 10 }}>
             No Physical Assets Recorded Yet
           </Text>
-          <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 4, maxWidth: 380 }}>
-            Click "+ Add Physical Asset" above to enlist your Land, Gold, Commercial spaces, or Flats.
+          <Text style={{ fontSize: 14, color: '#64748B', textAlign: 'center', marginTop: 6, maxWidth: 400, lineHeight: 20 }}>
+            Track Land, Gold, Apartments, Commercial Spaces, and Vehicles with current valuation and monthly rental yield.
           </Text>
+          {onOpenAddAsset && (
+            <TouchableOpacity style={[styles.addAssetBtn, { marginTop: 14 }]} onPress={onOpenAddAsset}>
+              <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
+              <Text style={styles.addAssetBtnText}>+ Add First Physical Asset</Text>
+            </TouchableOpacity>
+          )}
         </GlassCard>
       ) : (
         <View style={styles.assetList}>
-        {filteredAssets.map((asset) => {
-          const isIdle = asset.monthlyIncome === 0;
+          {filteredAssets.map((asset) => {
+            const isIdle = asset.monthlyIncome === 0;
 
-          return (
-            <GlassCard key={asset.id} style={styles.assetCard} padding={16}>
-              <View style={styles.cardHeader}>
-                <View style={styles.cardHeaderLeft}>
-                  <View style={styles.idBadge}>
-                    <Text style={styles.idText}>{asset.id}</Text>
+            return (
+              <GlassCard key={asset.id} style={styles.assetCard} padding={16}>
+                <View style={styles.cardHeader}>
+                  <View style={styles.cardHeaderLeft}>
+                    <View style={styles.idBadge}>
+                      <Text style={styles.idText}>{asset.id.slice(0, 8)}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.assetName}>{asset.name}</Text>
+                      <Text style={styles.assetCategory}>{asset.category}</Text>
+                    </View>
                   </View>
-                  <View>
-                    <Text style={styles.assetName}>{asset.name}</Text>
-                    <Text style={styles.assetCategory}>{asset.category}</Text>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View
+                      style={[
+                        styles.statusPill,
+                        { backgroundColor: isIdle ? '#FEF3C7' : '#DCFCE7' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statusPillText,
+                          { color: isIdle ? '#B45309' : '#15803D' },
+                        ]}
+                      >
+                        {isIdle ? 'IDLE ASSET' : 'RENTAL ACTIVE'}
+                      </Text>
+                    </View>
+
+                    {onDeleteAsset && (
+                      <TouchableOpacity
+                        style={styles.deleteIconBtn}
+                        onPress={() => handleDelete(asset)}
+                        activeOpacity={0.75}
+                      >
+                        <Ionicons name="trash-outline" size={16} color="#DC2626" />
+                      </TouchableOpacity>
+                    )}
                   </View>
                 </View>
-
-                <View
-                  style={[
-                    styles.statusPill,
-                    {
-                      backgroundColor: isIdle
-                        ? '#FEF3C7'
-                        : '#DCFCE7',
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusPillText,
-                      { color: isIdle ? '#B45309' : '#15803D' },
-                    ]}
-                  >
-                    {isIdle ? 'IDLE ASSET' : 'RENTAL ACTIVE'}
-                  </Text>
-                </View>
-              </View>
 
               {/* Metric Breakdown Table */}
               <View style={styles.metricGrid}>
@@ -209,6 +246,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: 14,
     marginBottom: Spacing.md,
   },
   summaryLabel: {
@@ -224,7 +263,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   summarySub: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: '#64748B',
     marginTop: 2,
   },
@@ -232,7 +271,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
   },
   yieldLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#64748B',
   },
@@ -243,48 +282,78 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   yieldSub: {
-    fontSize: 12,
+    fontSize: 12.5,
     color: '#16A34A',
     fontWeight: '700',
     marginTop: 2,
   },
   strip: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
     paddingTop: Spacing.md,
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
   },
   stripCol: {
     flex: 1,
-    alignItems: 'center',
-  },
-  vLine: {
-    width: 1,
-    height: 32,
-    backgroundColor: '#E2E8F0',
+    minWidth: 135,
+    backgroundColor: '#F8FAFC',
+    borderRadius: Radius.md,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   stripLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#64748B',
   },
   stripVal: {
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '800',
     color: '#0F172A',
-    marginTop: 2,
+    marginTop: 3,
   },
   filterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
     marginBottom: Spacing.md,
   },
   filterPills: {
     flexDirection: 'row',
-    gap: 10,
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  addAssetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: Radius.full,
+  },
+  addAssetBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  deleteIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   filterBtn: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: Radius.full,
     backgroundColor: '#FFFFFF',
@@ -296,7 +365,7 @@ const styles = StyleSheet.create({
     borderColor: '#0F172A',
   },
   filterBtnText: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#475569',
   },
@@ -314,6 +383,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
     marginBottom: Spacing.md,
     paddingBottom: Spacing.sm,
     borderBottomWidth: 1,
@@ -322,10 +393,12 @@ const styles = StyleSheet.create({
   cardHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+    flex: 1,
+    minWidth: 180,
   },
   idBadge: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: Radius.sm,
     backgroundColor: '#F1F5F9',
@@ -333,7 +406,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   idText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#475569',
   },
@@ -343,9 +416,9 @@ const styles = StyleSheet.create({
     color: '#0F172A',
   },
   assetCategory: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: '#64748B',
-    marginTop: 1,
+    marginTop: 2,
   },
   statusPill: {
     paddingHorizontal: 10,
@@ -353,24 +426,25 @@ const styles = StyleSheet.create({
     borderRadius: Radius.full,
   },
   statusPillText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
   },
   metricGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 14,
+    gap: 12,
   },
   gridItem: {
-    width: '47%',
+    flex: 1,
+    minWidth: 140,
   },
   gridLabel: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: '#64748B',
   },
   gridVal: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: '800',
     color: '#0F172A',
     marginTop: 2,

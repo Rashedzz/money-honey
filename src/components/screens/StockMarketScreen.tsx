@@ -52,6 +52,7 @@ import { processAiInvestmentQuery, AssistantQueryResponse } from '../../finance/
 import { StockCandleChart } from '../stock/StockCandleChart';
 import { StockComparisonGraph } from '../stock/StockComparisonGraph';
 import { ForecastAccuracyView } from '../stock/ForecastAccuracyView';
+import { PredictionTrackerHub } from '../stock/PredictionTrackerHub';
 import {
   getMarketDepthLadder,
   getDseShareholding,
@@ -73,6 +74,7 @@ interface StockMarketScreenProps {
 
 type MainTabType =
   | 'portfolio_dashboard'
+  | 'prediction_accuracy'
   | 'interested_stocks'
   | 'screener'
   | 'ai_intelligence'
@@ -503,6 +505,7 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
         <View style={styles.platformTabs}>
           {[
             { id: 'portfolio_dashboard', label: '📊 Portfolio Dashboard' },
+            { id: 'prediction_accuracy', label: '🎯 Predictions & Accuracy %' },
             { id: 'interested_stocks', label: '⭐ Interested Watchlist' },
             { id: 'screener', label: '🔍 DSE Stock Screener' },
             { id: 'ai_intelligence', label: '🧠 AI Intelligence & Top Picks' },
@@ -525,6 +528,15 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
           ))}
         </View>
       </ScrollView>
+
+      {/* TAB 0: PREDICTIONS VS REAL-TIME VALUE & ACCURACY % HUB */}
+      {activeTab === 'prediction_accuracy' && (
+        <PredictionTrackerHub
+          liveFeedStocks={liveFeedStocks}
+          isRefreshing={isRefreshing}
+          onRefreshLiveDse={refreshNow}
+        />
+      )}
 
       {/* TAB 1: AI INTELLIGENCE & TOP PICKS */}
       {activeTab === 'ai_intelligence' && (
@@ -931,7 +943,7 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
               >
                 <GlassCard style={{ width: '100%' }} padding={16} glowColor="#0284C7">
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: 1, minWidth: 200 }}>
                       <TouchableOpacity
                         onPress={(e) => {
                           e.stopPropagation();
@@ -950,8 +962,8 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
                           {stock.symbol.slice(0, 2)}
                         </Text>
                       </View>
-                      <View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={{ flex: 1, minWidth: 140 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           <Text style={{ fontSize: 17, fontWeight: '900', color: '#0F172A' }}>
                             {stock.symbol}
                           </Text>
@@ -971,11 +983,11 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
                             <Text style={styles.recBadgeText}>{stock.recommendation}</Text>
                           </View>
                         </View>
-                        <Text style={{ fontSize: 12, color: '#64748B' }}>{stock.companyName} • {stock.sector}</Text>
+                        <Text style={{ fontSize: 13, color: '#64748B', marginTop: 2 }}>{stock.companyName} • {stock.sector}</Text>
                       </View>
                     </View>
 
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 20 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                       <View style={{ alignItems: 'flex-end' }}>
                         <Text style={{ fontSize: 18, fontWeight: '900', color: '#0F172A' }}>
                           {stock.currency === 'USD' || stock.exchange === 'GLOBAL' ? '$' : '৳'}
@@ -1834,7 +1846,7 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
                   </View>
 
                   {/* Watchlist Checkmark Toggle, Print / PDF, Share & Close Action Controls */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                     <TouchableOpacity
                       style={[
                         styles.headerActionBtn,
@@ -3405,24 +3417,24 @@ const styles = StyleSheet.create({
   platformTabs: {
     flexDirection: 'row',
     backgroundColor: '#FFFFFF',
-    padding: 4,
+    padding: 5,
     borderRadius: Radius.full,
-    borderWidth: 1.5,
-    borderColor: '#BAE6FD',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     gap: 6,
   },
   platformTabBtn: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderRadius: Radius.full,
   },
   platformTabBtnActive: {
-    backgroundColor: '#16A34A', // Vibrant Green Button
+    backgroundColor: '#0F172A',
   },
   platformTabText: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
-    color: '#334155',
+    color: '#475569',
   },
   platformTabTextActive: {
     color: '#FFFFFF',
@@ -3478,7 +3490,7 @@ const styles = StyleSheet.create({
   },
   pickCardWrapper: {
     width: '49%',
-    minWidth: 320,
+    minWidth: 260,
     flex: 1,
   },
   pickCard: {
@@ -3525,7 +3537,9 @@ const styles = StyleSheet.create({
   },
   pickMetricsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
+    gap: 10,
     backgroundColor: '#F8FAFC',
     borderRadius: Radius.sm,
     padding: 10,
@@ -3592,8 +3606,8 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: 12,
+    fontSize: 16,
     color: '#0F172A',
   },
   miniFilterPill: {
@@ -3931,6 +3945,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
     marginBottom: Spacing.md,
     paddingBottom: 10,
     borderBottomWidth: 1,
@@ -4011,9 +4027,10 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: Radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
+    fontSize: 16,
     color: '#0F172A',
   },
   // Live Market Session Surveillance Styles
@@ -4063,16 +4080,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#0284C7',
+    backgroundColor: '#0F172A',
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: Radius.md,
+    paddingVertical: 10,
+    borderRadius: Radius.full,
   },
   refreshFeedBtnDisabled: {
     opacity: 0.6,
   },
   refreshFeedBtnText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#FFFFFF',
   },

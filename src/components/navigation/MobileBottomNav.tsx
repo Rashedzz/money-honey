@@ -26,7 +26,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       >
         <Ionicons
           name={activeTab === 'dashboard' ? 'grid' : 'grid-outline'}
-          size={20}
+          size={21}
           color={activeTab === 'dashboard' ? '#0F172A' : '#64748B'}
         />
         <Text style={[styles.navLabel, activeTab === 'dashboard' && styles.navLabelActive]}>
@@ -34,24 +34,24 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         </Text>
       </TouchableOpacity>
 
-      {/* 2. Daily Cash Book */}
+      {/* 2. AI Super Intelligence */}
       <TouchableOpacity
         style={styles.navItem}
-        onPress={() => onSelectTab('income_expense_details')}
+        onPress={() => onSelectTab('super_ai')}
         activeOpacity={0.8}
       >
         <Ionicons
-          name={activeTab === 'income_expense_details' ? 'swap-horizontal' : 'swap-horizontal-outline'}
+          name={activeTab === 'super_ai' ? 'sparkles' : 'sparkles-outline'}
           size={21}
-          color={activeTab === 'income_expense_details' ? '#0F172A' : '#64748B'}
+          color={activeTab === 'super_ai' ? '#0F172A' : '#64748B'}
         />
         <Text
           style={[
             styles.navLabel,
-            activeTab === 'income_expense_details' && styles.navLabelActive,
+            activeTab === 'super_ai' && styles.navLabelActive,
           ]}
         >
-          Cash Book
+          AI Brain
         </Text>
       </TouchableOpacity>
 
@@ -61,22 +61,22 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         onPress={onQuickEntryPress}
         activeOpacity={0.85}
       >
-        <Ionicons name="add" size={26} color="#FFFFFF" />
+        <Ionicons name="add" size={28} color="#FFFFFF" />
       </TouchableOpacity>
 
-      {/* 4. Direct Mobile Access to FDR, DPS & Sanchaypatra */}
+      {/* 4. All Investments Hub (Sanchaypatra, FDR, DPS, Stocks, Assets, Projects) */}
       <TouchableOpacity
         style={styles.navItem}
-        onPress={() => onSelectTab('paper_assets')}
+        onPress={() => onSelectTab('investments_hub')}
         activeOpacity={0.8}
       >
         <Ionicons
-          name={activeTab === 'paper_assets' ? 'lock-closed' : 'lock-closed-outline'}
-          size={20}
-          color={activeTab === 'paper_assets' ? '#0F172A' : '#64748B'}
+          name={activeTab === 'investments_hub' ? 'layers' : 'layers-outline'}
+          size={21}
+          color={activeTab === 'investments_hub' ? '#0F172A' : '#64748B'}
         />
-        <Text style={[styles.navLabel, activeTab === 'paper_assets' && styles.navLabelActive]}>
-          FDR / DPS
+        <Text style={[styles.navLabel, activeTab === 'investments_hub' && styles.navLabelActive]}>
+          Invest Hub
         </Text>
       </TouchableOpacity>
 
@@ -86,7 +86,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
         onPress={onOpenDrawer}
         activeOpacity={0.8}
       >
-        <Ionicons name="menu" size={22} color="#64748B" />
+        <Ionicons name="menu" size={23} color="#64748B" />
         <Text style={styles.navLabel}>Menu</Text>
       </TouchableOpacity>
     </View>
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    height: 62,
+    height: 68,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
@@ -110,31 +110,31 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 5,
+    paddingVertical: 6,
   },
   navLabel: {
-    fontSize: 10.5,
-    fontWeight: '600',
+    fontSize: 11.5,
+    fontWeight: '700',
     color: '#64748B',
-    marginTop: 2,
+    marginTop: 3,
   },
   navLabelActive: {
     color: '#0F172A',
-    fontWeight: '800',
+    fontWeight: '900',
   },
   centerAddBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     backgroundColor: '#0F172A',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -16,
+    marginTop: -18,
     borderWidth: 3,
     borderColor: '#FFFFFF',
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.22,
     shadowRadius: 6,
     elevation: 5,
   },

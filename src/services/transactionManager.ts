@@ -330,7 +330,7 @@ export class TransactionManager {
   /**
    * Saves expenses list to storage and cloud
    */
-  public static saveExpenses(expenses: ExpenseItem[], userId: string = 'rashed01'): void {
+  public static saveExpenses(expenses: ExpenseItem[], userId?: string): void {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(expenses));
@@ -356,7 +356,7 @@ export class TransactionManager {
   /**
    * Saves incomes list to storage and cloud
    */
-  public static saveIncomes(incomes: IncomeItem[], userId: string = 'rashed01'): void {
+  public static saveIncomes(incomes: IncomeItem[], userId?: string): void {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(INCOMES_STORAGE_KEY, JSON.stringify(incomes));
@@ -379,11 +379,12 @@ export class TransactionManager {
     return [];
   }
 
-  public static saveTransfers(transfers: TransferRecord[]): void {
+  public static saveTransfers(transfers: TransferRecord[], userId?: string): void {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(TRANSFERS_STORAGE_KEY, JSON.stringify(transfers));
       }
+      FirebaseSyncService.pushCategory(userId, 'transfers', transfers);
     } catch (e) {}
   }
 
@@ -411,7 +412,7 @@ export class TransactionManager {
       linkedAssetId,
       projectId,
       notes,
-      userId = 'rashed01',
+      userId,
     } = params;
 
     const accounts = this.getAccountsWithCash();
@@ -487,7 +488,7 @@ export class TransactionManager {
       date = new Date().toISOString().split('T')[0],
       projectId,
       notes,
-      userId = 'rashed01',
+      userId,
     } = params;
 
     const accounts = this.getAccountsWithCash();
@@ -553,7 +554,7 @@ export class TransactionManager {
       amount,
       date = new Date().toISOString().split('T')[0],
       notes = 'ATM / Branch Cash Withdrawal',
-      userId = 'rashed01',
+      userId,
     } = params;
 
     if (amount <= 0) {
@@ -625,7 +626,7 @@ export class TransactionManager {
       fee = 0,
       date = new Date().toISOString().split('T')[0],
       notes = 'Inter-Bank / MFS Transfer',
-      userId = 'rashed01',
+      userId,
     } = params;
 
     if (fromAccountId === toAccountId) {
@@ -704,7 +705,7 @@ export class TransactionManager {
   public static deleteExpense(
     expenseId: string,
     restoreBalance: boolean = true,
-    userId: string = 'rashed01'
+    userId?: string
   ): void {
     const expenses = this.getStoredExpenses();
     const target = expenses.find((e) => e.id === expenseId);
@@ -731,7 +732,7 @@ export class TransactionManager {
   public static deleteIncome(
     incomeId: string,
     deductBalance: boolean = true,
-    userId: string = 'rashed01'
+    userId?: string
   ): void {
     const incomes = this.getStoredIncomes();
     const target = incomes.find((i) => i.id === incomeId);

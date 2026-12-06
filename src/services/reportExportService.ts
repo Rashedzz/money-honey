@@ -49,7 +49,7 @@ export class ReportExportService {
       intuitRatios,
       budgetVariance,
       taxAssessment,
-      ownerName = 'Rashed Zaman',
+      ownerName = 'Personal Wealth Vault',
     } = params;
 
     const generatedDate = new Date().toLocaleString('en-GB', {

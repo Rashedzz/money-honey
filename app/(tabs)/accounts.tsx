@@ -78,7 +78,7 @@ export default function AccountsScreen() {
       const current = getStoredBankAccounts();
       const total = current.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
       if (current.length <= 1 || total === 0) {
-        const recovered = AccountRecoveryService.recoverAccounts(false, user?.id || 'rashed01');
+        const recovered = AccountRecoveryService.recoverAccounts(false, user?.id || null);
         setAccounts(recovered.accounts);
       } else {
         setAccounts(current);
@@ -86,6 +86,9 @@ export default function AccountsScreen() {
     };
     checkAndLoad();
     const unsub = subscribeToBalanceUpdates(checkAndLoad);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mh_user_switched', checkAndLoad);
+    }
 
     // Restore draft if user minimized app while filling
     const draft = FormDraftManager.loadDraft('account_form', {
@@ -113,8 +116,13 @@ export default function AccountsScreen() {
       if (draft.isOpen) setShowAddForm(true);
     }
 
-    return () => unsub();
-  }, []);
+    return () => {
+      unsub();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('mh_user_switched', checkAndLoad);
+      }
+    };
+  }, [user?.id]);
 
   // Auto-save draft on any change when creating
   useEffect(() => {
@@ -137,7 +145,7 @@ export default function AccountsScreen() {
   const updateAccountsList = (updated: BankAccountItem[]) => {
     setAccounts(updated);
     saveStoredBankAccounts(updated);
-    FirebaseSyncService.pushCategory(user?.id || 'rashed01', 'bank_accounts', updated);
+    FirebaseSyncService.pushCategory(user?.id || null, 'bank_accounts', updated);
   };
 
   const totalBalance = accounts.reduce((sum, a) => sum + a.currentBalance, 0);
@@ -302,7 +310,7 @@ export default function AccountsScreen() {
   };
 
   const handleRecoverAccounts = () => {
-    const res = AccountRecoveryService.recoverAccounts(true, user?.id || 'rashed01');
+    const res = AccountRecoveryService.recoverAccounts(true, user?.id || null);
     setAccounts(res.accounts);
     Alert.alert(
       res.success ? '🛡️ Vault Accounts Retrieved' : 'Vault Notice',
@@ -943,12 +951,12 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   inputLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     color: '#475569',
     marginTop: Spacing.xs,
-    marginBottom: 4,
-    letterSpacing: 0.5,
+    marginBottom: 5,
+    letterSpacing: 0.4,
   },
   input: {
     backgroundColor: '#FFFFFF',
@@ -956,37 +964,40 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     borderRadius: Radius.md,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 12,
+    minHeight: 48,
     color: '#0F172A',
-    fontSize: 15,
+    fontSize: 16,
   },
   formRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 12,
   },
   formCol: {
     flex: 1,
+    minWidth: 210,
   },
   typeSelectorRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
     flexWrap: 'wrap',
-    marginTop: 2,
+    marginTop: 4,
   },
   typeOption: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: Radius.full,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
   },
   typeOptionActive: {
     backgroundColor: '#0F172A',
     borderColor: '#0F172A',
   },
   typeOptionText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: '#475569',
   },
@@ -1038,6 +1049,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    flexWrap: 'wrap',
     gap: 12,
   },
   cardLeft: {
@@ -1045,11 +1057,13 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 12,
     flex: 1,
+    minWidth: 210,
   },
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    flexWrap: 'wrap',
+    gap: 8,
     flexShrink: 0,
   },
   bankIcon: {
@@ -1234,12 +1248,13 @@ const styles = StyleSheet.create({
   secInput: {
     width: '100%',
     backgroundColor: '#F8FAFC',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: Radius.md,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: 12,
+    minHeight: 48,
+    fontSize: 16,
     color: '#0F172A',
     marginBottom: Spacing.md,
     textAlign: 'center',

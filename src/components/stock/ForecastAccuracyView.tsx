@@ -5,7 +5,7 @@
  */
 
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import Svg, { Line, Polyline, Polygon, Circle, Text as SvgText, G } from 'react-native-svg';
 import { Spacing, Radius } from '../../theme';
 import { getForecastAccuracyAnalysis, AccuracyDateRange } from '../../finance/aiForecastAccuracyEngine';
@@ -16,6 +16,8 @@ interface ForecastAccuracyViewProps {
 }
 
 export const ForecastAccuracyView: React.FC<ForecastAccuracyViewProps> = ({ symbol, currentPrice }) => {
+  const { width } = useWindowDimensions();
+  const isMobile = width < 680;
   const [selectedRange, setSelectedRange] = useState<AccuracyDateRange>('1Y');
 
   const accuracy = getForecastAccuracyAnalysis(symbol, selectedRange, currentPrice);
@@ -119,18 +121,18 @@ export const ForecastAccuracyView: React.FC<ForecastAccuracyViewProps> = ({ symb
 
       {/* SVG Chart: Forecasted vs Actual Path */}
       <View style={{ marginTop: Spacing.md, overflow: 'hidden', alignItems: 'center' }}>
-        <View style={{ flexDirection: 'row', gap: 16, marginBottom: 8, alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginBottom: 10, alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 14, height: 3, backgroundColor: '#0284C7' }} />
-            <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F172A' }}>Actual DSE Market Price</Text>
+            <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F172A' }}>Actual DSE Market Price</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 14, height: 2, backgroundColor: '#16A34A', borderStyle: 'dashed' }} />
-            <Text style={{ fontSize: 11, fontWeight: '700', color: '#16A34A' }}>AI Forecasted Path</Text>
+            <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#16A34A' }}>AI Forecasted Path</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <View style={{ width: 12, height: 12, backgroundColor: 'rgba(22, 163, 74, 0.15)', borderRadius: 2 }} />
-            <Text style={{ fontSize: 11, color: '#64748B' }}>80% Confidence Corridor</Text>
+            <Text style={{ fontSize: 12.5, color: '#64748B' }}>80% Confidence Corridor</Text>
           </View>
         </View>
 
@@ -212,47 +214,93 @@ export const ForecastAccuracyView: React.FC<ForecastAccuracyViewProps> = ({ symb
         </Svg>
       </View>
 
-      {/* Audited Predictions vs Actual Verification Ledger Table */}
+      {/* Audited Predictions vs Actual Verification Ledger Table (Responsive Cards on Mobile) */}
       <Text style={[styles.sectionHeading, { marginTop: Spacing.md }]}>
         📋 AUDITED WALK-FORWARD PREDICTIONS & REPUTATIONAL OUTCOME LOG
       </Text>
-      <View style={styles.table}>
-        <View style={styles.tableHeader}>
-          <Text style={[styles.th, { width: 85 }]}>DATE</Text>
-          <Text style={[styles.th, { width: 95 }]}>RECOMMENDATION</Text>
-          <Text style={[styles.th, { width: 70 }]}>ENTRY (৳)</Text>
-          <Text style={[styles.th, { width: 75 }]}>AI TARGET</Text>
-          <Text style={[styles.th, { width: 75 }]}>ACTUAL DSE</Text>
-          <Text style={[styles.th, { width: 65 }]}>VARIANCE</Text>
-          <Text style={[styles.th, { flex: 1 }]}>VERIFICATION STATUS & OUTCOME</Text>
-        </View>
-        {accuracy.records.map((r) => {
-          const isWin = r.outcome.includes('WIN');
-          return (
-            <View key={r.id} style={styles.tableRow}>
-              <View style={{ width: 85 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F172A' }}>{r.predictionDate}</Text>
-                <Text style={{ fontSize: 10, color: '#64748B' }}>To {r.targetDate}</Text>
+      {isMobile ? (
+        <View style={{ gap: 10, marginTop: 6 }}>
+          {accuracy.records.map((r) => {
+            const isWin = r.outcome.includes('WIN');
+            return (
+              <View key={r.id} style={styles.mobileRecordCard}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
+                    {r.predictionDate} → {r.targetDate}
+                  </Text>
+                  <View style={[styles.badge, isWin ? styles.badgeBuy : styles.badgeHold]}>
+                    <Text style={styles.badgeText}>{r.recommendation}</Text>
+                  </View>
+                </View>
+
+                <View style={styles.mobileMetricsGrid}>
+                  <View style={styles.mobileMetricCell}>
+                    <Text style={styles.mobileMetricLbl}>ENTRY</Text>
+                    <Text style={styles.mobileMetricVal}>৳{r.entryPrice}</Text>
+                  </View>
+                  <View style={styles.mobileMetricCell}>
+                    <Text style={styles.mobileMetricLbl}>AI TARGET</Text>
+                    <Text style={[styles.mobileMetricVal, { color: '#0284C7' }]}>৳{r.forecastedTargetPrice}</Text>
+                  </View>
+                  <View style={styles.mobileMetricCell}>
+                    <Text style={styles.mobileMetricLbl}>ACTUAL DSE</Text>
+                    <Text style={[styles.mobileMetricVal, { color: isWin ? '#16A34A' : '#DC2626' }]}>
+                      ৳{r.actualPriceRealized} ({r.actualReturnPercent >= 0 ? '+' : ''}{r.actualReturnPercent}%)
+                    </Text>
+                  </View>
+                  <View style={styles.mobileMetricCell}>
+                    <Text style={styles.mobileMetricLbl}>VARIANCE</Text>
+                    <Text style={styles.mobileMetricVal}>±{r.forecastVariancePercent}%</Text>
+                  </View>
+                </View>
+
+                <Text style={{ fontSize: 13, fontWeight: '800', color: isWin ? '#16A34A' : '#DC2626', marginTop: 6 }}>
+                  {r.outcome}
+                </Text>
+                <Text style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>{r.dseFactorVerdict}</Text>
               </View>
-              <View style={{ width: 95 }}>
-                <View style={[styles.badge, isWin ? styles.badgeBuy : styles.badgeHold]}>
-                  <Text style={styles.badgeText}>{r.recommendation}</Text>
+            );
+          })}
+        </View>
+      ) : (
+        <View style={styles.table}>
+          <View style={styles.tableHeader}>
+            <Text style={[styles.th, { width: 92 }]}>DATE</Text>
+            <Text style={[styles.th, { width: 105 }]}>RECOMMENDATION</Text>
+            <Text style={[styles.th, { width: 76 }]}>ENTRY (৳)</Text>
+            <Text style={[styles.th, { width: 82 }]}>AI TARGET</Text>
+            <Text style={[styles.th, { width: 95 }]}>ACTUAL DSE</Text>
+            <Text style={[styles.th, { width: 72 }]}>VARIANCE</Text>
+            <Text style={[styles.th, { flex: 1 }]}>VERIFICATION STATUS & OUTCOME</Text>
+          </View>
+          {accuracy.records.map((r) => {
+            const isWin = r.outcome.includes('WIN');
+            return (
+              <View key={r.id} style={styles.tableRow}>
+                <View style={{ width: 92 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F172A' }}>{r.predictionDate}</Text>
+                  <Text style={{ fontSize: 11.5, color: '#64748B' }}>To {r.targetDate}</Text>
+                </View>
+                <View style={{ width: 105 }}>
+                  <View style={[styles.badge, isWin ? styles.badgeBuy : styles.badgeHold]}>
+                    <Text style={styles.badgeText}>{r.recommendation}</Text>
+                  </View>
+                </View>
+                <Text style={[styles.td, { width: 76, fontWeight: '700' }]}>৳{r.entryPrice}</Text>
+                <Text style={[styles.td, { width: 82, fontWeight: '900', color: '#0284C7' }]}>৳{r.forecastedTargetPrice}</Text>
+                <Text style={[styles.td, { width: 95, fontWeight: '900', color: isWin ? '#16A34A' : '#EF4444' }]}>
+                  ৳{r.actualPriceRealized} ({r.actualReturnPercent >= 0 ? '+' : ''}{r.actualReturnPercent}%)
+                </Text>
+                <Text style={[styles.td, { width: 72, fontSize: 12.5 }]}>±{r.forecastVariancePercent}%</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: isWin ? '#16A34A' : '#EF4444' }}>{r.outcome}</Text>
+                  <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 2 }}>{r.dseFactorVerdict}</Text>
                 </View>
               </View>
-              <Text style={[styles.td, { width: 70, fontWeight: '700' }]}>৳{r.entryPrice}</Text>
-              <Text style={[styles.td, { width: 75, fontWeight: '900', color: '#0284C7' }]}>৳{r.forecastedTargetPrice}</Text>
-              <Text style={[styles.td, { width: 75, fontWeight: '900', color: isWin ? '#16A34A' : '#EF4444' }]}>
-                ৳{r.actualPriceRealized} ({r.actualReturnPercent >= 0 ? '+' : ''}{r.actualReturnPercent}%)
-              </Text>
-              <Text style={[styles.td, { width: 65, fontSize: 11 }]}>±{r.forecastVariancePercent}%</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 11, fontWeight: '800', color: isWin ? '#16A34A' : '#EF4444' }}>{r.outcome}</Text>
-                <Text style={{ fontSize: 10, color: '#64748B', marginTop: 1 }}>{r.dseFactorVerdict}</Text>
-              </View>
-            </View>
-          );
-        })}
-      </View>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 };
@@ -273,33 +321,34 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   title: {
-    fontSize: 14,
+    fontSize: 15.5,
     fontWeight: '900',
     color: '#0F172A',
   },
   subtitle: {
-    fontSize: 11,
+    fontSize: 13,
     color: '#64748B',
     marginTop: 2,
-    maxWidth: 450,
+    maxWidth: 480,
   },
   rangeRow: {
     flexDirection: 'row',
-    gap: 4,
+    flexWrap: 'wrap',
+    gap: 6,
   },
   rangeBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: Radius.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.full,
     backgroundColor: '#F1F5F9',
   },
   rangeBtnActive: {
-    backgroundColor: '#16A34A',
+    backgroundColor: '#0F172A',
   },
   rangeBtnText: {
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#64748B',
+    color: '#475569',
   },
   rangeBtnTextActive: {
     color: '#FFFFFF',
@@ -312,34 +361,65 @@ const styles = StyleSheet.create({
   },
   kpiItem: {
     flex: 1,
-    minWidth: 110,
+    minWidth: 130,
     backgroundColor: '#F8FAFC',
     borderRadius: Radius.md,
-    padding: 10,
+    padding: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   kpiLabel: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
     color: '#64748B',
-    marginBottom: 2,
+    marginBottom: 3,
   },
   kpiVal: {
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: '900',
     color: '#0F172A',
   },
   kpiSub: {
-    fontSize: 10,
+    fontSize: 12,
     color: '#64748B',
-    marginTop: 2,
+    marginTop: 3,
   },
   sectionHeading: {
-    fontSize: 12,
+    fontSize: 13.5,
     fontWeight: '900',
     color: '#0F172A',
     marginBottom: 6,
+  },
+  mobileRecordCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: Radius.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  mobileMetricsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  mobileMetricCell: {
+    minWidth: 96,
+    flex: 1,
+  },
+  mobileMetricLbl: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#64748B',
+  },
+  mobileMetricVal: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginTop: 2,
   },
   table: {
     borderWidth: 1,
@@ -351,31 +431,31 @@ const styles = StyleSheet.create({
   tableHeader: {
     flexDirection: 'row',
     backgroundColor: '#F8FAFC',
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
   },
   th: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
     color: '#64748B',
   },
   tableRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 10,
     paddingHorizontal: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
   },
   td: {
-    fontSize: 11,
+    fontSize: 12.5,
     color: '#0F172A',
   },
   badge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: Radius.full,
     alignSelf: 'flex-start',
   },
@@ -386,7 +466,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF3C7',
   },
   badgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
     color: '#16A34A',
   },

@@ -642,6 +642,70 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
   const guide = PLAIN_LANGUAGE_GUIDES[selectedType];
   const rowStyle = isMobile ? styles.oneCol : styles.twoCol;
 
+  const setQuickDate = (preset: 'today' | 'yesterday' | 'first') => {
+    const d = new Date();
+    if (preset === 'yesterday') d.setDate(d.getDate() - 1);
+    if (preset === 'first') d.setDate(1);
+    const iso = d.toISOString().slice(0, 10);
+    setTxDate(iso);
+    if (['fdr', 'dps', 'sanchaypatra'].includes(selectedType)) {
+      setSavMaturityDate(addMonthsToDateStr(iso, parseInt(savTenorMonths, 10) || 12));
+    }
+  };
+
+  const renderQuickAmountChips = (presets: Array<{ label: string; value: string }>) => (
+    <View style={styles.quickChipsRow}>
+      {presets.map((p) => {
+        const isPicked = amount.replace(/,/g, '') === p.value;
+        return (
+          <TouchableOpacity
+            key={p.value}
+            style={[styles.quickAmtChip, isPicked && styles.quickAmtChipActive]}
+            onPress={() => setAmount(p.value)}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.quickAmtChipText, isPicked && styles.quickAmtChipTextActive]}>
+              {p.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  const renderQuickDateChips = () => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const yest = new Date();
+    yest.setDate(yest.getDate() - 1);
+    const yestIso = yest.toISOString().slice(0, 10);
+    const first = new Date();
+    first.setDate(1);
+    const firstIso = first.toISOString().slice(0, 10);
+    return (
+      <View style={styles.quickChipsRow}>
+        {[
+          { id: 'today' as const, label: 'Today', iso: todayIso },
+          { id: 'yesterday' as const, label: 'Yesterday', iso: yestIso },
+          { id: 'first' as const, label: '1st of Month', iso: firstIso },
+        ].map((chip) => {
+          const isPicked = txDate === chip.iso;
+          return (
+            <TouchableOpacity
+              key={chip.id}
+              style={[styles.quickAmtChip, isPicked && styles.quickAmtChipActive]}
+              onPress={() => setQuickDate(chip.id)}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.quickAmtChipText, isPicked && styles.quickAmtChipTextActive]}>
+                {chip.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={[styles.overlay, isMobile && { padding: 8 }]}>
@@ -690,47 +754,41 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
             contentContainerStyle={{ paddingBottom: 24 }}
             keyboardShouldPersistTaps="handled"
           >
-            {/* Structured Entry Type Selector */}
+            {/* Structured Entry Type Selector (Cleanly Wrapped on Mobile & Desktop) */}
             <View style={styles.tabCategorySection}>
               {tabGroups.map((group) => (
                 <View key={group.heading} style={styles.tabRow}>
                   <Text style={styles.tabGroupHeading}>{group.heading}</Text>
-                  <ScrollView
-                    horizontal={isMobile}
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={isMobile ? { gap: 6, paddingRight: 8 } : undefined}
-                  >
-                    <View style={isMobile ? styles.tabPillRowMobile : styles.tabPillGroup}>
-                      {group.items.map((tab) => {
-                        const isSelected = selectedType === tab.id;
-                        return (
-                          <TouchableOpacity
-                            key={tab.id}
+                  <View style={styles.tabPillGroup}>
+                    {group.items.map((tab) => {
+                      const isSelected = selectedType === tab.id;
+                      return (
+                        <TouchableOpacity
+                          key={tab.id}
+                          style={[
+                            styles.modernTabPill,
+                            isSelected && styles.modernTabPillActive,
+                          ]}
+                          onPress={() => setSelectedType(tab.id)}
+                          activeOpacity={0.8}
+                        >
+                          <Ionicons
+                            name={tab.icon}
+                            size={15}
+                            color={isSelected ? '#FFFFFF' : '#475569'}
+                          />
+                          <Text
                             style={[
-                              styles.modernTabPill,
-                              isSelected && styles.modernTabPillActive,
+                              styles.modernTabPillText,
+                              isSelected && styles.modernTabPillTextActive,
                             ]}
-                            onPress={() => setSelectedType(tab.id)}
-                            activeOpacity={0.8}
                           >
-                            <Ionicons
-                              name={tab.icon}
-                              size={14}
-                              color={isSelected ? '#FFFFFF' : '#475569'}
-                            />
-                            <Text
-                              style={[
-                                styles.modernTabPillText,
-                                isSelected && styles.modernTabPillTextActive,
-                              ]}
-                            >
-                              {tab.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </ScrollView>
+                            {tab.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
                 </View>
               ))}
             </View>
@@ -906,6 +964,21 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       value={amount}
                       onChangeText={setAmount}
                     />
+                    {renderQuickAmountChips(
+                      selectedType === 'dps'
+                        ? [
+                            { label: '৳2,000', value: '2000' },
+                            { label: '৳5,000', value: '5000' },
+                            { label: '৳10,000', value: '10000' },
+                            { label: '৳20,000', value: '20000' },
+                          ]
+                        : [
+                            { label: '৳1 Lakh', value: '100000' },
+                            { label: '৳3 Lakh', value: '300000' },
+                            { label: '৳5 Lakh', value: '500000' },
+                            { label: '৳10 Lakh', value: '1000000' },
+                          ]
+                    )}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>YEARLY PROFIT / INTEREST RATE (%)</Text>
@@ -1194,6 +1267,12 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       value={amount}
                       onChangeText={setAmount}
                     />
+                    {renderQuickAmountChips([
+                      { label: '৳10K', value: '10000' },
+                      { label: '৳25K', value: '25000' },
+                      { label: '৳50K', value: '50000' },
+                      { label: '৳1 Lakh', value: '100000' },
+                    ])}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>CATEGORY</Text>
@@ -1291,6 +1370,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       value={txDate}
                       onChangeText={setTxDate}
                     />
+                    {renderQuickDateChips()}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>NOTES (OPTIONAL)</Text>
@@ -1329,6 +1409,13 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       value={amount}
                       onChangeText={setAmount}
                     />
+                    {renderQuickAmountChips([
+                      { label: '৳500', value: '500' },
+                      { label: '৳1,000', value: '1000' },
+                      { label: '৳2,500', value: '2500' },
+                      { label: '৳5,000', value: '5000' },
+                      { label: '৳10,000', value: '10000' },
+                    ])}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>CATEGORY</Text>
@@ -1426,6 +1513,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       value={txDate}
                       onChangeText={setTxDate}
                     />
+                    {renderQuickDateChips()}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>NOTES (OPTIONAL)</Text>
@@ -1494,6 +1582,12 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                   value={amount}
                   onChangeText={setAmount}
                 />
+                {renderQuickAmountChips([
+                  { label: '৳5,000', value: '5000' },
+                  { label: '৳10,000', value: '10000' },
+                  { label: '৳20,000', value: '20000' },
+                  { label: '৳50,000', value: '50000' },
+                ])}
 
                 <View style={styles.previewCard}>
                   <Text style={styles.previewHeading}>DESTINATION: CASH IN HAND WALLET</Text>
@@ -1634,6 +1728,12 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       value={amount}
                       onChangeText={setAmount}
                     />
+                    {renderQuickAmountChips([
+                      { label: '৳5,000', value: '5000' },
+                      { label: '৳10,000', value: '10000' },
+                      { label: '৳25,000', value: '25000' },
+                      { label: '৳50,000', value: '50000' },
+                    ])}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>TRANSFER FEE / CHARGE (৳)</Text>
@@ -2213,9 +2313,9 @@ const styles = StyleSheet.create({
   modernTabPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
     borderRadius: Radius.full,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -2226,13 +2326,39 @@ const styles = StyleSheet.create({
     borderColor: '#0F172A',
   },
   modernTabPillText: {
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#334155',
   },
   modernTabPillTextActive: {
     color: '#FFFFFF',
     fontWeight: '800',
+  },
+  quickChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 7,
+  },
+  quickAmtChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6.5,
+    borderRadius: Radius.full,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  quickAmtChipActive: {
+    backgroundColor: '#0F172A',
+    borderColor: '#0F172A',
+  },
+  quickAmtChipText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  quickAmtChipTextActive: {
+    color: '#FFFFFF',
   },
   guideBox: {
     backgroundColor: '#F8FAFC',
@@ -2273,22 +2399,23 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   label: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#475569',
-    marginTop: 10,
-    marginBottom: 5,
+    color: '#334155',
+    marginTop: 12,
+    marginBottom: 6,
     letterSpacing: 0.4,
   },
   input: {
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: Radius.md,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
     color: '#0F172A',
-    fontSize: 14.5,
+    fontSize: 16,
     fontWeight: '600',
   },
   twoCol: {
@@ -2346,8 +2473,8 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   sectorChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6.5,
+    paddingHorizontal: 13,
+    paddingVertical: 8.5,
     borderRadius: Radius.full,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
@@ -2358,7 +2485,7 @@ const styles = StyleSheet.create({
     borderColor: '#0F172A',
   },
   sectorChipText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
     color: '#334155',
   },
@@ -2442,15 +2569,17 @@ const styles = StyleSheet.create({
     borderTopColor: '#E2E8F0',
   },
   cancelFooterBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 11,
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    minHeight: 48,
+    justifyContent: 'center',
     borderRadius: Radius.md,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#CBD5E1',
   },
   cancelFooterBtnText: {
-    fontSize: 13.5,
+    fontSize: 14.5,
     fontWeight: '700',
     color: '#334155',
   },
@@ -2461,12 +2590,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     backgroundColor: '#0F172A',
-    paddingVertical: 12,
+    paddingVertical: 13,
+    minHeight: 48,
     paddingHorizontal: 18,
     borderRadius: Radius.md,
   },
   submitBtnText: {
-    fontSize: 14.5,
+    fontSize: 15.5,
     fontWeight: '800',
     color: '#FFFFFF',
   },

@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing, Radius } from '../../theme';
 import { GlassCard } from '../shared/GlassCard';
+import { QrCodeSvg } from '../shared/QrCodeSvg';
 import { LifeInsurancePolicy, BirthdayEvent } from '../../finance/insuranceBirthday';
 import { useAuth } from '../../auth/AuthContext';
 import { triggerTestNotification, sendSystemNotification } from '../../notifications/birthdayNotifier';
@@ -41,10 +42,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 }) => {
   const {
     user,
+    registeredUsers,
     isOnline,
     autoCloudBackup,
     lastBackupTime,
     isPasswordConfigured,
+    logout,
+    openAuthModal,
     updateProfile,
     changeCredentials,
     exportLocalBackup,
@@ -61,10 +65,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [freshSuccessMsg, setFreshSuccessMsg] = useState('');
 
   // Profile Form State
-  const [name, setName] = useState(user?.name || 'Rashed Zaman');
-  const [email, setEmail] = useState(user?.email || 'sm.rashed.zaman@gmail.com');
-  const [userId, setUserId] = useState(user?.id || 'rashed01');
-  const [dob, setDob] = useState(birthDate || user?.birthDate || '1985-11-18');
+  const [name, setName] = useState(user?.name || '');
+  const [email, setEmail] = useState(user?.email || user?.recoveryEmail || '');
+  const [userId, setUserId] = useState(user?.id || '');
+  const [dob, setDob] = useState(birthDate || user?.birthDate || '');
   const [selectedAvatar, setSelectedAvatar] = useState(user?.avatar || '👨‍💼');
   const [customPhoto, setCustomPhoto] = useState(user?.photoUri || '');
   const [profileSavedMsg, setProfileSavedMsg] = useState('');
@@ -164,8 +168,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     try {
       onUpdateBirthDate(dob);
       const res = await updateProfile({
-        name: name.trim() || 'Rashed Zaman',
+        name: name.trim() || user?.name || 'Wealth User',
         email: email.trim(),
+        recoveryEmail: email.trim(),
         avatar: selectedAvatar,
         photoUri: customPhoto,
         birthDate: dob,
@@ -252,9 +257,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   const [copiedAppUrl, setCopiedAppUrl] = useState(false);
   const appLiveUrl = 'https://rashedzz.github.io/money-honey/';
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
-    appLiveUrl
-  )}&bgcolor=0F172A&color=38BDF8&margin=1`;
 
   const handleCopyAppUrl = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -321,14 +323,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         </View>
 
         <View style={styles.pwaHubContentRow}>
-          {/* QR Code Container */}
+          {/* High-Contrast Offline Vector SVG QR Code */}
           <View style={styles.pwaQrBox}>
-            <Image
-              source={{ uri: qrCodeUrl }}
-              style={styles.pwaQrImage}
-              resizeMode="contain"
-            />
-            <Text style={styles.pwaQrCaption}>Scan with phone camera</Text>
+            <QrCodeSvg value={appLiveUrl} size={156} fgColor="#0F172A" bgColor="#FFFFFF" quietZone={4} />
+            <Text style={styles.pwaQrCaption}>Scan with any phone camera</Text>
           </View>
 
           {/* Action Buttons & Quick Guide */}
@@ -417,9 +415,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </TouchableOpacity>
 
           <View style={styles.profileMeta}>
-            <Text style={styles.userName}>{name}</Text>
+            <Text style={styles.userName}>{name || user?.name || 'Wealth User'}</Text>
             <Text style={styles.userRole}>
-              User ID: @{user?.id || 'rashed01'} • Wealth Suite Master
+              User ID: @{user?.id || 'guest'} • Private Isolated Vault
             </Text>
             {/* Real Photo Upload & Remove Buttons */}
             <View style={styles.photoActionRow}>
@@ -504,6 +502,66 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <TouchableOpacity style={styles.saveBtn} onPress={handleSaveProfile} activeOpacity={0.85}>
           <Text style={styles.saveBtnText}>Save Profile Settings</Text>
         </TouchableOpacity>
+      </GlassCard>
+
+      {/* 1B. Multi-User Account Directory & Switcher */}
+      <GlassCard style={styles.card} padding={20}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+          <View style={{ flex: 1, minWidth: 200 }}>
+            <Text style={styles.sectionTitle}>👥 MULTI-USER VAULT DIRECTORY & ACCOUNT SWITCHER</Text>
+            <Text style={styles.sectionSub}>
+              Each user has a separate password-protected local & cloud database. Zero data sharing between users.
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <TouchableOpacity
+              style={[styles.pwaActionBtn, { backgroundColor: '#0F172A', borderColor: '#0F172A' }]}
+              onPress={openAuthModal}
+            >
+              <Ionicons name="person-add-outline" size={15} color="#FFFFFF" />
+              <Text style={[styles.pwaActionBtnText, { color: '#FFFFFF' }]}>Switch / Add User</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.pwaActionBtn, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
+              onPress={logout}
+            >
+              <Ionicons name="log-out-outline" size={15} color="#DC2626" />
+              <Text style={[styles.pwaActionBtnText, { color: '#DC2626' }]}>Sign Out & Lock</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {registeredUsers.map((ru) => {
+            const isCurrent = ru.id === user?.id;
+            return (
+              <View
+                key={ru.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 8,
+                  borderRadius: Radius.md,
+                  backgroundColor: isCurrent ? '#0F172A' : '#F8FAFC',
+                  borderWidth: 1,
+                  borderColor: isCurrent ? '#0F172A' : '#E2E8F0',
+                }}
+              >
+                <Text style={{ fontSize: 16 }}>{ru.avatar || '👨‍💼'}</Text>
+                <View>
+                  <Text style={{ fontSize: 13, fontWeight: '800', color: isCurrent ? '#FFFFFF' : '#0F172A' }}>
+                    {ru.name} {isCurrent ? '(Active)' : ''}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: isCurrent ? '#CBD5E1' : '#64748B' }}>
+                    @{ru.id} • Isolated DB
+                  </Text>
+                </View>
+              </View>
+            );
+          })}
+        </View>
       </GlassCard>
 
       {/* 2. Security, Password & Account Recovery Vault */}

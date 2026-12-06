@@ -209,7 +209,7 @@ export const saveStoredSchedules = (list: ScheduledItem[]) => {
 
 export const ScheduleScreen: React.FC = () => {
   const { user } = useAuth();
-  const currentUid = user?.id || 'rashed01';
+  const currentUid = user?.id || '';
 
   const [schedules, setSchedules] = useState<ScheduledItem[]>(() => getStoredSchedules());
   const [activeTab, setActiveTab] = useState<'overview' | 'sanchaypatra' | 'incomes' | 'expenses'>('overview');

@@ -15,8 +15,7 @@ export interface WatchlistHook {
 export const useWatchlist = (): WatchlistHook => {
   const [interestedSymbols, setInterestedSymbols] = useState<string[]>([]);
 
-  // Load from local storage on mount
-  useEffect(() => {
+  const loadFromStorage = useCallback(() => {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const raw = window.localStorage.getItem(WATCHLIST_STORAGE_KEY);
@@ -27,7 +26,11 @@ export const useWatchlist = (): WatchlistHook => {
             return;
           }
         }
-        // First launch fallback: seed default high-conviction DSE blue chips
+        const isFresh = window.localStorage.getItem('mh_fresh_slate_user') === 'true';
+        if (isFresh) {
+          setInterestedSymbols([]);
+          return;
+        }
         setInterestedSymbols(DEFAULT_INTERESTED_STOCKS);
         window.localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(DEFAULT_INTERESTED_STOCKS));
       } else {
@@ -35,9 +38,18 @@ export const useWatchlist = (): WatchlistHook => {
       }
     } catch (e) {
       console.warn('Failed to load interested stocks:', e);
-      setInterestedSymbols(DEFAULT_INTERESTED_STOCKS);
+      setInterestedSymbols([]);
     }
   }, []);
+
+  // Load from local storage on mount and user switch
+  useEffect(() => {
+    loadFromStorage();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mh_user_switched', loadFromStorage);
+      return () => window.removeEventListener('mh_user_switched', loadFromStorage);
+    }
+  }, [loadFromStorage]);
 
   // Save changes to local storage
   const persistSymbols = (symbols: string[]) => {

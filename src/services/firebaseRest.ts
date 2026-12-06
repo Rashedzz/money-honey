@@ -2,7 +2,7 @@
  * Firebase Firestore Direct REST Client & Synchronization Engine
  * Lightweight, zero-dependency cloud sync using Google Firestore v1 REST API.
  * Project: money-honey-99f4d
- * Enforces strict per-user isolation: never pulls or pushes without an authenticated userId.
+ * Enforces strict per-user isolation: every user reads/writes ONLY under users/<their_user_id>/data/<collection>.
  */
 
 export const FIREBASE_CONFIG = {
@@ -25,10 +25,17 @@ export type FirebaseDataType =
   | 'stocks'
   | 'incomes'
   | 'expenses'
+  | 'transfers'
+  | 'projects'
+  | 'goals'
   | 'policies'
   | 'birthdays'
   | 'schedules'
-  | 'financial_categories';
+  | 'financial_categories'
+  | 'watchlist'
+  | 'paper_trading'
+  | 'stock_predictions'
+  | 'sanchaypatra_coupons';
 
 const STORAGE_MAP: Record<FirebaseDataType, string> = {
   bank_accounts: 'mh_user_bank_accounts',
@@ -38,10 +45,17 @@ const STORAGE_MAP: Record<FirebaseDataType, string> = {
   stocks: 'money_honey_user_stocks',
   incomes: 'mh_user_incomes',
   expenses: 'mh_user_expenses',
+  transfers: 'mh_user_transfers',
+  projects: 'mh_user_projects',
+  goals: 'mh_user_goals',
   policies: 'mh_user_policies',
   birthdays: 'mh_user_birthdays',
   schedules: 'mh_user_schedules',
   financial_categories: 'mh_user_financial_categories',
+  watchlist: 'money_honey_interested_stocks',
+  paper_trading: 'mh_virtual_portfolio',
+  stock_predictions: 'mh_stock_ai_prediction_journal',
+  sanchaypatra_coupons: 'mh_sanchaypatra_coupons_status',
 };
 
 function resolveActiveUserId(explicitUserId?: string | null): string | null {
@@ -53,7 +67,7 @@ function resolveActiveUserId(explicitUserId?: string | null): string | null {
         const parsed = JSON.parse(rawSession);
         if (parsed && parsed.id) {
           const sessionId = String(parsed.id).trim().toLowerCase();
-          // Only allow syncing for the active authenticated session user
+          // Strictly forbid cross-user reads or writes
           if (explicitUserId && explicitUserId.trim().toLowerCase() !== sessionId) {
             return null;
           }
@@ -192,6 +206,14 @@ export class FirebaseCloudSync {
               window.localStorage.setItem('mh_paper_assets', JSON.stringify(parsed));
               try {
                 window.dispatchEvent(new Event('mh_paper_assets_updated'));
+              } catch (e) {}
+            } else if (dataType === 'stocks') {
+              try {
+                window.dispatchEvent(new Event('mh_user_stocks_updated'));
+              } catch (e) {}
+            } else if (dataType === 'stock_predictions') {
+              try {
+                window.dispatchEvent(new Event('mh_stock_ai_weights_updated'));
               } catch (e) {}
             }
           }

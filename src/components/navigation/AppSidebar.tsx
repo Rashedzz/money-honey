@@ -15,6 +15,8 @@ import { BankAccountItem } from '../../services/transactionManager';
 
 export type SidebarTabType =
   | 'dashboard'
+  | 'super_ai'
+  | 'investments_hub'
   | 'register'
   | 'income_expense_details'
   | 'paper_assets'
@@ -73,7 +75,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
   onOpenAuthModal,
   isCollapsed,
   onToggleCollapse,
-  userProfile = { id: 'rashed01', name: 'Rashed Zaman', avatar: '👨‍💼' },
+  userProfile = { id: 'guest', name: 'Sign In', avatar: '🔒' },
   isOnline = true,
   pendingNotifCount = 0,
   onOpenVoiceInput,
@@ -95,16 +97,18 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
     badge?: string;
   }> = [
     { id: 'dashboard', label: 'Overview Dashboard', icon: 'grid-outline' },
+    { id: 'super_ai', label: 'AI Super Intelligence', icon: 'sparkles-outline', badge: 'AI' },
+    { id: 'investments_hub', label: 'All Investments Hub', icon: 'layers-outline', badge: 'All' },
     { id: 'income_expense_details', label: 'Daily Cash Book', icon: 'swap-horizontal-outline' },
     { id: 'paper_assets', label: 'FDR, DPS & Sanchaypatra', icon: 'lock-closed-outline' },
-    { id: 'planner', label: 'Goals, Zakat & Calc', icon: 'calculator-outline', badge: 'New' },
+    { id: 'stocks', label: 'DSE Stocks & Predictions', icon: 'trending-up-outline' },
     { id: 'accounts', label: 'Bank Accounts & Cash', icon: 'wallet-outline' },
     { id: 'register', label: 'All Transactions', icon: 'receipt-outline' },
     { id: 'expenses', label: 'Expenses & Budgets', icon: 'pie-chart-outline' },
-    { id: 'projects', label: 'Projects Income & Cost', icon: 'briefcase-outline' },
-    { id: 'stocks', label: 'DSE Stocks', icon: 'trending-up-outline' },
-    { id: 'loans', label: 'Loans & Monthly EMI', icon: 'card-outline' },
     { id: 'physical_assets', label: 'Land, Gold & Property', icon: 'business-outline' },
+    { id: 'projects', label: 'Projects Income & Cost', icon: 'briefcase-outline' },
+    { id: 'loans', label: 'Loans & Monthly EMI', icon: 'card-outline' },
+    { id: 'planner', label: 'Goals, Zakat & Calc', icon: 'calculator-outline' },
     { id: 'reports', label: 'Reports & Tax', icon: 'document-text-outline' },
     { id: 'categories', label: 'Categories & Limits', icon: 'pricetags-outline' },
     {
@@ -113,7 +117,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
       icon: 'calendar-outline',
       badge: pendingNotifCount > 0 ? `${pendingNotifCount}` : undefined,
     },
-    { id: 'settings', label: 'Settings & Backup', icon: 'settings-outline' },
+    { id: 'settings', label: 'Settings & Users', icon: 'settings-outline' },
   ];
 
   return (
@@ -506,7 +510,7 @@ export const AppSidebar: React.FC<AppSidebarProps> = ({
                 />
               </View>
               <Text style={styles.userRole} numberOfLines={1}>
-                @{userProfile.id || 'rashed01'} • {isOnline ? 'Online' : 'Local'}
+                @{userProfile.id || 'guest'} • {isOnline ? 'Online' : 'Local'}
               </Text>
             </View>
           )}

@@ -40,7 +40,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
   onQuickEntryPress,
   onOpenQrModal,
   onOpenAuthModal,
-  userProfile = { id: 'rashed01', name: 'Rashed Zaman', avatar: '👨‍💼' },
+  userProfile = { id: 'guest', name: 'Sign In', avatar: '🔒' },
   isOnline = true,
   pendingNotifCount = 0,
 }) => {
@@ -51,16 +51,18 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
     badge?: string;
   }> = [
     { id: 'dashboard', label: 'Overview Dashboard', icon: 'grid-outline' },
+    { id: 'super_ai', label: 'AI Super Intelligence', icon: 'sparkles-outline', badge: 'AI' },
+    { id: 'investments_hub', label: 'All Investments Hub', icon: 'layers-outline', badge: 'All' },
     { id: 'income_expense_details', label: 'Daily Cash Book', icon: 'swap-horizontal-outline', badge: 'Ledger' },
     { id: 'paper_assets', label: 'FDR, DPS & Sanchaypatra', icon: 'lock-closed-outline', badge: 'Savings' },
-    { id: 'planner', label: 'Goals, Zakat & Calculators', icon: 'calculator-outline', badge: 'New' },
+    { id: 'stocks', label: 'DSE Stocks & Predictions', icon: 'trending-up-outline', badge: 'Live' },
     { id: 'accounts', label: 'Bank Accounts & Cash', icon: 'wallet-outline' },
     { id: 'register', label: 'All Transactions', icon: 'receipt-outline' },
     { id: 'expenses', label: 'Expenses & Monthly Budget', icon: 'pie-chart-outline' },
+    { id: 'physical_assets', label: 'Land, Gold & Property', icon: 'business-outline' },
     { id: 'projects', label: 'Projects Income & Cost', icon: 'briefcase-outline' },
     { id: 'loans', label: 'Loans & Monthly EMI', icon: 'card-outline' },
-    { id: 'stocks', label: 'DSE Stocks & Shares', icon: 'trending-up-outline' },
-    { id: 'physical_assets', label: 'Land, Gold & Property', icon: 'business-outline' },
+    { id: 'planner', label: 'Goals, Zakat & Calculators', icon: 'calculator-outline' },
     { id: 'reports', label: 'Reports & Tax Statements', icon: 'document-text-outline' },
     { id: 'categories', label: 'Categories & Budget Limits', icon: 'pricetags-outline' },
     {
@@ -69,7 +71,7 @@ export const MobileDrawer: React.FC<MobileDrawerProps> = ({
       icon: 'calendar-outline',
       badge: pendingNotifCount > 0 ? `${pendingNotifCount}` : undefined,
     },
-    { id: 'settings', label: 'Settings & Backup', icon: 'settings-outline' },
+    { id: 'settings', label: 'Settings, Users & Backup', icon: 'settings-outline' },
   ];
 
   const handleItemPress = (tab: SidebarTabType) => {
@@ -333,16 +335,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 11,
+    paddingVertical: 13,
     paddingHorizontal: 12,
     borderRadius: Radius.md,
-    marginVertical: 1,
+    marginVertical: 2,
   },
   menuItemActive: {
     backgroundColor: 'rgba(37, 99, 235, 0.25)',
   },
   menuLabel: {
-    fontSize: 14.5,
+    fontSize: 15.5,
     fontWeight: '600',
     color: '#CBD5E1',
     flex: 1,

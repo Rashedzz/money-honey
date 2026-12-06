@@ -30,6 +30,7 @@ import {
 } from '../../services/financialStatementsEngine';
 import { ReportExportService } from '../../services/reportExportService';
 import { subscribeToBalanceUpdates } from '../../services/transactionManager';
+import { useAuth } from '../../auth/AuthContext';
 
 type ReportTab =
   | 'balance_sheet'
@@ -41,6 +42,7 @@ type ReportTab =
   | 'intuit_ratios';
 
 export const FinancialStatementsScreen: React.FC = () => {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<ReportTab>('balance_sheet');
   const [selectedPeriod, setSelectedPeriod] = useState<FinancialPeriod>('this_month');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -110,7 +112,7 @@ export const FinancialStatementsScreen: React.FC = () => {
       intuitRatios,
       budgetVariance,
       taxAssessment,
-      ownerName: 'Rashed Zaman',
+      ownerName: user?.name || 'Personal Wealth Vault',
     });
     ReportExportService.printFinancialReport(html);
   };
@@ -126,7 +128,7 @@ export const FinancialStatementsScreen: React.FC = () => {
       intuitRatios,
       budgetVariance,
       taxAssessment,
-      ownerName: 'Rashed Zaman',
+      ownerName: user?.name || 'Personal Wealth Vault',
     });
     const filename = `Financial_Report_${selectedPeriod}_${new Date().toISOString().split('T')[0]}.html`;
     ReportExportService.downloadHtmlReport(filename, html);

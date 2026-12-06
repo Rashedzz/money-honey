@@ -399,7 +399,7 @@ export class CategoryManager {
   /**
    * Saves categories list and syncs
    */
-  public static saveAllCategories(categories: FinancialCategory[], userId: string = 'rashed01'): void {
+  public static saveAllCategories(categories: FinancialCategory[], userId?: string): void {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(categories));

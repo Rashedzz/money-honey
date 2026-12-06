@@ -43,7 +43,10 @@ import { useStocks } from '../../src/hooks/useStocks';
 import { StockMarketScreen } from '../../src/components/screens/StockMarketScreen';
 
 // Dedicated Screen Views
+import { SuperIntelligenceScreen } from '../../src/components/screens/SuperIntelligenceScreen';
+import { InvestmentsHubScreen } from '../../src/components/screens/InvestmentsHubScreen';
 import { PhysicalAssetsScreen } from '../../src/components/screens/PhysicalAssetsScreen';
+import { StockLearningEngine } from '../../src/finance/stockLearningEngine';
 import { PaperAssetsScreen } from '../../src/components/screens/PaperAssetsScreen';
 import { WealthPlannerScreen } from '../../src/components/screens/WealthPlannerScreen';
 import { ExpensesScreen } from '../../src/components/screens/ExpensesScreen';
@@ -118,6 +121,7 @@ export default function MasterDashboardScreen() {
   };
 
   const reloadAllUserStores = () => {
+    StockLearningEngine.reloadFromStorage();
     setBankAccounts(TransactionManager.getAccountsWithCash());
     setExpensesState(TransactionManager.getStoredExpenses());
     setIncomesState(TransactionManager.getStoredIncomes());
@@ -422,6 +426,8 @@ export default function MasterDashboardScreen() {
 
   const pageTitles: Record<SidebarTabType, string> = {
     dashboard: 'Personal Wealth Overview',
+    super_ai: 'AI Wealth Super-Intelligence',
+    investments_hub: 'All Financial Investments Hub',
     register: 'All Transactions & Passbook',
     income_expense_details: 'Daily Cash Book (Incomes & Expenses)',
     paper_assets: 'Savings Vault: FDR, DPS & Sanchaypatra',
@@ -429,7 +435,7 @@ export default function MasterDashboardScreen() {
     projects: 'Projects Income & Expense Ledger',
     reports: 'Financial Reports & Tax Statements',
     categories: 'Categories & Monthly Budget Limits',
-    stocks: 'Stock Market Portfolio (DSE / CSE)',
+    stocks: 'Stock Market & DSE Predictions',
     accounts: 'Bank Accounts & Cash Wallet',
     loans: 'Loans & Monthly EMI Tracker',
     schedules: 'Upcoming Bills & Profit Reminders',
@@ -474,8 +480,8 @@ export default function MasterDashboardScreen() {
         {/* 2. Main Content Container (Sky Blue Background) */}
         <View style={styles.mainContent}>
           {/* Top Utility Header */}
-          <View style={styles.topUtilityBar}>
-            <View style={styles.headerTitleRow}>
+          <View style={[styles.topUtilityBar, !isDesktop && { paddingHorizontal: 12, paddingVertical: 10 }]}>
+            <View style={[styles.headerTitleRow, { flex: 1, minWidth: 180 }]}>
               {!isDesktop && (
                 <TouchableOpacity
                   style={styles.mobileMenuBtn}
@@ -484,12 +490,14 @@ export default function MasterDashboardScreen() {
                   <Ionicons name="menu" size={22} color={Colors.textPrimary} />
                 </TouchableOpacity>
               )}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                {!isDesktop && <DynamicMoneyTree size={36} />}
-                <View>
-                  <Text style={styles.pageTitle}>{pageTitles[activeTab]}</Text>
-                  <Text style={styles.pageSubtitle}>
-                    {isOnline ? '🌐 Online Available • Local-First Architecture' : '🟢 Offline Mode • Local Storage Active'}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                {!isDesktop && <DynamicMoneyTree size={34} />}
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.pageTitle, !isDesktop && { fontSize: 16.5 }]} numberOfLines={1}>
+                    {pageTitles[activeTab]}
+                  </Text>
+                  <Text style={styles.pageSubtitle} numberOfLines={1}>
+                    {isOnline ? '🌐 Online • Multi-User Vault' : '🟢 Offline • Local Storage Active'}
                   </Text>
                 </View>
               </View>
@@ -645,6 +653,17 @@ export default function MasterDashboardScreen() {
           )}
 
           {/* Screen Routing */}
+          {activeTab === 'super_ai' && (
+            <SuperIntelligenceScreen onNavigateTab={setActiveTab} />
+          )}
+          {activeTab === 'investments_hub' && (
+            <InvestmentsHubScreen
+              stocks={stocks}
+              assets={assets}
+              onOpenEntry={(type) => openModal(type)}
+              onNavigateTab={setActiveTab}
+            />
+          )}
           {activeTab === 'register' && (
             <QuickenRegisterScreen
               initialAccountId={selectedRegisterAccountId || undefined}
@@ -677,7 +696,18 @@ export default function MasterDashboardScreen() {
             />
           )}
           {activeTab === 'physical_assets' && (
-            <PhysicalAssetsScreen assets={assets} onAddAsset={(a) => setAssets([a, ...assets])} />
+            <PhysicalAssetsScreen
+              assets={assets}
+              onAddAsset={(a) => setAssets([a, ...assets])}
+              onOpenAddAsset={() => openModal('asset')}
+              onDeleteAsset={(id) => {
+                setAssets((prev: AssetItem[]) => {
+                  const next = prev.filter((item) => item.id !== id);
+                  FirebaseSyncService.pushCategory(user?.id || null, 'physical_assets', next);
+                  return next;
+                });
+              }}
+            />
           )}
           {activeTab === 'expenses' && (
             <ExpensesScreen onOpenCategorySetup={() => setActiveTab('categories')} />
@@ -703,7 +733,10 @@ export default function MasterDashboardScreen() {
           {activeTab === 'dashboard' && (
             <ScrollView
               style={styles.scrollArea}
-              contentContainerStyle={styles.dashboardContainer}
+              contentContainerStyle={[
+                styles.dashboardContainer,
+                !isDesktop && { padding: 12, paddingBottom: 96 },
+              ]}
               refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
             >
               {/* 1. Flagship Consolidated Net Worth Hero Card */}
@@ -725,11 +758,33 @@ export default function MasterDashboardScreen() {
               <View style={styles.actionRibbon}>
                 <TouchableOpacity
                   style={[styles.actionPill, { backgroundColor: '#0F172A', borderColor: '#0F172A' }]}
+                  onPress={() => setActiveTab('super_ai')}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="sparkles" size={16} color="#38BDF8" />
+                  <Text style={[styles.actionPillText, { color: '#FFFFFF', fontWeight: '800' }]}>
+                    AI Super Intelligence
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.actionPill, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
+                  onPress={() => setActiveTab('investments_hub')}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="layers-outline" size={16} color="#1D4ED8" />
+                  <Text style={[styles.actionPillText, { color: '#1E3A8A', fontWeight: '800' }]}>
+                    All Investments Hub
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.actionPill, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
                   onPress={() => openModal('expense')}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="remove-circle-outline" size={15} color="#FFFFFF" />
-                  <Text style={[styles.actionPillText, { color: '#FFFFFF', fontWeight: '800' }]}>
+                  <Ionicons name="remove-circle-outline" size={16} color="#DC2626" />
+                  <Text style={[styles.actionPillText, { color: '#B91C1C', fontWeight: '800' }]}>
                     + Expense
                   </Text>
                 </TouchableOpacity>
@@ -739,7 +794,7 @@ export default function MasterDashboardScreen() {
                   onPress={() => openModal('income')}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="add-circle-outline" size={15} color="#15803D" />
+                  <Ionicons name="add-circle-outline" size={16} color="#15803D" />
                   <Text style={[styles.actionPillText, { color: '#15803D', fontWeight: '800' }]}>
                     + Income
                   </Text>
@@ -750,7 +805,7 @@ export default function MasterDashboardScreen() {
                   onPress={() => openModal('fdr')}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="shield-checkmark-outline" size={15} color="#0F172A" />
+                  <Ionicons name="shield-checkmark-outline" size={16} color="#0F172A" />
                   <Text style={[styles.actionPillText, { color: '#0F172A', fontWeight: '800' }]}>
                     + Add FDR / DPS
                   </Text>
@@ -758,12 +813,12 @@ export default function MasterDashboardScreen() {
 
                 <TouchableOpacity
                   style={styles.actionPill}
-                  onPress={() => openModal('transfer')}
+                  onPress={() => setActiveTab('stocks')}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="swap-horizontal-outline" size={15} color="#475569" />
+                  <Ionicons name="trending-up-outline" size={16} color="#0F172A" />
                   <Text style={styles.actionPillText}>
-                    Bank Transfer
+                    DSE Predictions
                   </Text>
                 </TouchableOpacity>
 
@@ -772,7 +827,7 @@ export default function MasterDashboardScreen() {
                   onPress={() => setActiveTab('income_expense_details')}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="book-outline" size={15} color="#475569" />
+                  <Ionicons name="book-outline" size={16} color="#475569" />
                   <Text style={styles.actionPillText}>
                     Daily Cash Book
                   </Text>
@@ -780,23 +835,12 @@ export default function MasterDashboardScreen() {
 
                 <TouchableOpacity
                   style={styles.actionPill}
-                  onPress={() => setActiveTab('planner')}
+                  onPress={() => openModal('transfer')}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="calculator-outline" size={15} color="#475569" />
+                  <Ionicons name="swap-horizontal-outline" size={16} color="#475569" />
                   <Text style={styles.actionPillText}>
-                    Calculators, Goals & Zakat
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.actionPill}
-                  onPress={() => setActiveTab('register')}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="receipt-outline" size={15} color="#475569" />
-                  <Text style={styles.actionPillText}>
-                    All Passbooks
+                    Bank Transfer
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1284,7 +1328,7 @@ export default function MasterDashboardScreen() {
         onQuickEntryPress={() => openModal('expense')}
         onOpenQrModal={() => setQrModalVisible(true)}
         onOpenAuthModal={openAuthModal}
-        userProfile={user || { name: 'Rashed Zaman', avatar: '👨‍💼', id: 'rashed01' }}
+        userProfile={user || { name: 'Sign In Required', avatar: '🔒', id: 'guest' }}
         isOnline={isOnline}
         pendingNotifCount={pendingNotifCount}
       />
@@ -1509,8 +1553,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: Radius.full,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
@@ -1519,7 +1563,7 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   actionPillText: {
-    fontSize: 12,
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#334155',
   },

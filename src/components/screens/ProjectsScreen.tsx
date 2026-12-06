@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, Radius } from '../../theme';
+import { FirebaseSyncService } from '../../services/firebaseSync';
+import { useAuth } from '../../auth/AuthContext';
 import {
   TransactionManager,
   BankAccountItem,
@@ -54,6 +56,7 @@ interface ProjectsScreenProps {
 }
 
 export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onBackToDashboard }) => {
+  const { user } = useAuth();
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Projects Master State
@@ -122,11 +125,28 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onBackToDashboar
   }, [refreshKey]);
 
   useEffect(() => {
+    const reloadProjects = () => {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const raw = window.localStorage.getItem(PROJECTS_STORAGE_KEY);
+          setProjects(raw ? JSON.parse(raw) : []);
+        }
+      } catch (e) {}
+      setRefreshKey((k) => k + 1);
+    };
     const unsub = subscribeToBalanceUpdates(() => {
       setRefreshKey((k) => k + 1);
     });
-    return () => unsub();
-  }, []);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mh_user_switched', reloadProjects);
+    }
+    return () => {
+      unsub();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('mh_user_switched', reloadProjects);
+      }
+    };
+  }, [user?.id]);
 
   const saveProjects = (newList: ProjectItem[]) => {
     setProjects(newList);
@@ -134,6 +154,7 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onBackToDashboar
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(newList));
       }
+      FirebaseSyncService.pushCategory(user?.id || null, 'projects', newList);
     } catch (e) {}
   };
 
@@ -1141,30 +1162,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    minHeight: 46,
     borderRadius: Radius.full,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
     flex: 1,
-    minWidth: 260,
+    minWidth: 220,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 16,
     color: '#0F172A',
   },
   statusToggleGroup: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     backgroundColor: '#F1F5F9',
     borderRadius: Radius.full,
-    padding: 3,
+    padding: 4,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   statusBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: Radius.full,
   },
   statusBtnActive: {
@@ -1176,7 +1198,7 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   statusBtnText: {
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '700',
     color: '#64748B',
   },
@@ -1233,7 +1255,7 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     padding: Spacing.md,
     flex: 1,
-    minWidth: 320,
+    minWidth: 260,
     maxWidth: 500,
     gap: 12,
     shadowColor: '#000',
@@ -1301,13 +1323,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   finLabel: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
     color: '#64748B',
     marginBottom: 2,
   },
   finVal: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
   },
   budgetBarContainer: {
@@ -1438,6 +1460,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 10,
     padding: Spacing.md,
     backgroundColor: '#F8FAFC',
     borderBottomWidth: 1,
@@ -1547,22 +1571,24 @@ const styles = StyleSheet.create({
   },
   formRowTwo: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
   },
   formLabel: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#64748B',
-    marginBottom: 4,
+    color: '#475569',
+    marginBottom: 5,
   },
   formInput: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    minHeight: 48,
     borderRadius: Radius.md,
     backgroundColor: '#F8FAFC',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#CBD5E1',
-    fontSize: 13,
+    fontSize: 16,
     color: '#0F172A',
   },
   formToggleRow: {

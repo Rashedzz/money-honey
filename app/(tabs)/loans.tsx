@@ -18,6 +18,7 @@ import {
 } from '../../src/finance/amortization';
 import { FirebaseSyncService } from '../../src/services/firebaseSync';
 import { FormDraftManager } from '../../src/utils/formDrafts';
+import { useAuth } from '../../src/auth/AuthContext';
 
 export interface LoanItem {
   id: string;
@@ -77,6 +78,7 @@ const DEFAULT_BANK_OFFERS: BankOffer[] = [
 ];
 
 export default function LoansScreen() {
+  const { user } = useAuth();
   const [loans, setLoans] = useState<LoanItem[]>([]);
   const [activeScreenTab, setActiveScreenTab] = useState<'my_loans' | 'compare_loans'>('my_loans');
   const [showAddForm, setShowAddForm] = useState(false);
@@ -110,7 +112,11 @@ export default function LoansScreen() {
   const [customOffers, setCustomOffers] = useState<BankOffer[]>([]);
 
   useEffect(() => {
-    setLoans(getStoredLoans());
+    const reloadLoans = () => setLoans(getStoredLoans());
+    reloadLoans();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mh_user_switched', reloadLoans);
+    }
     // Restore loan draft if user minimized app
     const draft = FormDraftManager.loadDraft('loan_form', {
       title: '',
@@ -150,7 +156,12 @@ export default function LoansScreen() {
       setCollateralDetails(draft.collateralDetails || '');
       if (draft.isOpen) setShowAddForm(true);
     }
-  }, []);
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('mh_user_switched', reloadLoans);
+      }
+    };
+  }, [user?.id]);
 
   // Auto-save draft on any input change
   useEffect(() => {
@@ -180,7 +191,7 @@ export default function LoansScreen() {
   const updateLoansList = (updated: LoanItem[]) => {
     setLoans(updated);
     saveStoredLoans(updated);
-    FirebaseSyncService.pushCategory('rashed01', 'loans', updated);
+    FirebaseSyncService.pushCategory(user?.id || null, 'loans', updated);
   };
 
   // Live Auto-calculate EMI when principal, rate, or tenor changes
@@ -694,7 +705,7 @@ export default function LoansScreen() {
               </View>
 
               {/* Action Buttons */}
-              <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 16 }}>
                 <TouchableOpacity
                   style={[styles.formActionBtn, { backgroundColor: '#F1F5F9' }]}
                   onPress={resetForm}
@@ -728,7 +739,7 @@ export default function LoansScreen() {
               <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 4, maxWidth: 420, lineHeight: 18 }}>
                 You have not registered any bank loans or private debts yet. Click "+ Add Actual Loan" above to record your mortgages, auto leases, or term debts.
               </Text>
-              <View style={{ flexDirection: 'row', gap: 12, marginTop: 16 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 16 }}>
                 <TouchableOpacity
                   style={styles.addBtn}
                   onPress={() => setShowAddForm(true)}
@@ -1147,6 +1158,8 @@ const styles = StyleSheet.create({
   },
   strip: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
     backgroundColor: '#F8FAFC',
     borderRadius: Radius.md,
     padding: 12,
@@ -1154,14 +1167,15 @@ const styles = StyleSheet.create({
   },
   stripCol: {
     flex: 1,
+    minWidth: 130,
   },
   stripLabel: {
-    fontSize: 10,
+    fontSize: 11.5,
     fontWeight: '800',
     color: '#64748B',
   },
   stripVal: {
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '900',
     color: '#0F172A',
     marginTop: 2,
@@ -1191,43 +1205,44 @@ const styles = StyleSheet.create({
     minWidth: 200,
   },
   inputLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#64748B',
-    marginBottom: 4,
+    color: '#475569',
+    marginBottom: 5,
   },
   input: {
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: '#CBD5E1',
     borderRadius: Radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
+    fontSize: 16,
     color: '#0F172A',
   },
   pillRow: {
     flexDirection: 'row',
-    gap: 6,
+    gap: 8,
     flexWrap: 'wrap',
-    marginTop: 6,
+    marginTop: 8,
   },
   quickPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: Radius.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: Radius.full,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
   },
   quickPillActive: {
     backgroundColor: '#0F172A',
     borderColor: '#0F172A',
   },
   quickPillText: {
-    fontSize: 10,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#64748B',
+    color: '#475569',
   },
   quickPillTextActive: {
     color: '#FFFFFF',
@@ -1275,6 +1290,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: 10,
     marginBottom: 12,
   },
   loanTitleText: {
