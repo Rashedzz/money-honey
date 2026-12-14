@@ -43,7 +43,7 @@ export const DEFAULT_EXPENSE_CATEGORIES: FinancialCategory[] = [
     color: '#0284C7',
     monthlyBudget: 35000,
     isTaxDeductible: false,
-    notes: 'House living rent & building service charges (linked to Sonali Bank)',
+    notes: 'House living rent & building service charges',
     isSystem: true,
   },
   {

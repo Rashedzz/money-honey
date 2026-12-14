@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing, Radius } from '../../src/theme';
 import { GlassCard } from '../../src/components/shared/GlassCard';
+import { DSDatePicker } from '../../src/components/ui/DesignSystem';
 import {
   calculateEMI,
   generateAmortizationSchedule,
@@ -659,24 +660,20 @@ export default function LoansScreen() {
               {/* Row 5: Dates & Linked Account */}
               <View style={styles.formRow}>
                 <View style={styles.formCol}>
-                  <Text style={styles.inputLabel}>DISBURSEMENT / START DATE</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
+                  <DSDatePicker
+                    label="DISBURSEMENT / START DATE"
                     value={startDate}
-                    onChangeText={setStartDate}
+                    onChange={setStartDate}
+                    showQuickPresets={false}
                   />
                 </View>
 
                 <View style={styles.formCol}>
-                  <Text style={styles.inputLabel}>NEXT EMI DUE DATE</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
+                  <DSDatePicker
+                    label="NEXT EMI DUE DATE"
                     value={nextDueDate}
-                    onChangeText={setNextDueDate}
+                    onChange={setNextDueDate}
+                    showQuickPresets={false}
                   />
                 </View>
 

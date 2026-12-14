@@ -28,7 +28,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   onSelectTab,
   onQuickEntryPress,
   onOpenVoiceInput,
-  userProfile = { name: 'Rashed Rahman' },
+  userProfile = { name: 'Sign In' },
 }) => {
   const menuItems: Array<{ id: MainTabType; label: string; icon: keyof typeof Ionicons.glyphMap }> = [
     { id: 'dashboard', label: 'Dashboard', icon: 'grid-outline' },

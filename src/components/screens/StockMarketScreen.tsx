@@ -53,6 +53,7 @@ import { StockCandleChart } from '../stock/StockCandleChart';
 import { StockComparisonGraph } from '../stock/StockComparisonGraph';
 import { ForecastAccuracyView } from '../stock/ForecastAccuracyView';
 import { PredictionTrackerHub } from '../stock/PredictionTrackerHub';
+import { DseAlertsAndDividendsPanel } from '../stock/DseAlertsAndDividendsPanel';
 import {
   getMarketDepthLadder,
   getDseShareholding,
@@ -75,6 +76,7 @@ interface StockMarketScreenProps {
 type MainTabType =
   | 'portfolio_dashboard'
   | 'prediction_accuracy'
+  | 'alerts_dividends'
   | 'interested_stocks'
   | 'screener'
   | 'ai_intelligence'
@@ -400,9 +402,9 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
             </View>
             <Text style={styles.sessionDetailText}>
               BST: {session.currentTimeBST} •{' '}
-              {session.isOpen
-                ? 'Live DSE/CSE streaming active'
-                : `Official Close: ${session.lastCloseDate}`}{' '}
+              {liveFeedStocks.some((s) => s.isLiveQuote)
+                ? `🟢 Live DSE Quotes (${liveFeedStocks.filter((s) => s.isLiveQuote).length} synced • ${lastRefreshedAt})`
+                : `🟡 Reference / Cached Quotes (${session.lastCloseDate}) — Tap Sync for Live DSE`}{' '}
               • Next Session: {session.nextSessionOpens}
             </Text>
           </View>
@@ -506,6 +508,7 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
           {[
             { id: 'portfolio_dashboard', label: '📊 Portfolio Dashboard' },
             { id: 'prediction_accuracy', label: '🎯 Predictions & Accuracy %' },
+            { id: 'alerts_dividends', label: '🔔 Alerts & Dividends' },
             { id: 'interested_stocks', label: '⭐ Interested Watchlist' },
             { id: 'screener', label: '🔍 DSE Stock Screener' },
             { id: 'ai_intelligence', label: '🧠 AI Intelligence & Top Picks' },
@@ -538,6 +541,14 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
         />
       )}
 
+      {/* TAB 0B: DSE PRICE ALERTS & DIVIDEND CALENDAR */}
+      {activeTab === 'alerts_dividends' && (
+        <DseAlertsAndDividendsPanel
+          liveFeedStocks={liveFeedStocks}
+          holdings={stocks}
+        />
+      )}
+
       {/* TAB 1: AI INTELLIGENCE & TOP PICKS */}
       {activeTab === 'ai_intelligence' && (
         <View style={{ gap: Spacing.md }}>
@@ -565,16 +576,22 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
             </View>
           </GlassCard>
 
-          {/* Expanded "Find Best Investments" Instant Ranking Dossier */}
-          {showFindBestModal && (
+          {/* Expanded "Find Best Investments" Instant Dynamic Ranking Dossier */}
+          {showFindBestModal && (() => {
+            const dseOnly = liveMergedUniverse.filter((s) => s.exchange === 'DSE' || s.exchange === 'CSE');
+            const rankedTop5 = [...dseOnly]
+              .sort((a, b) => (b.totalAiScore + b.marginOfSafetyPercent * 0.25) - (a.totalAiScore + a.marginOfSafetyPercent * 0.25))
+              .slice(0, 5);
+            const top1 = rankedTop5[0];
+            return (
             <GlassCard style={{ width: '100%' }} padding={20} glowColor="#16A34A">
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <View>
-                  <Text style={{ fontSize: 18, fontWeight: '900', color: '#16A34A' }}>
-                    🏆 TOP 5 DSE MARKET-WIDE RANKED OPPORTUNITIES
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={{ fontSize: 17, fontWeight: '900', color: '#0F172A' }}>
+                    🏆 TOP 5 DYNAMICALLY RANKED DSE OPPORTUNITIES
                   </Text>
-                  <Text style={{ fontSize: 12, color: '#64748B' }}>
-                    Scanned across 390+ listed securities combining 8 weighted AI evaluation pillars
+                  <Text style={{ fontSize: 12.5, color: '#64748B', marginTop: 2 }}>
+                    Computed live across {dseOnly.length} tracked DSE/CSE equities from current LTP, DCF valuation, ROE & AI ensemble score
                   </Text>
                 </View>
                 <TouchableOpacity onPress={() => setShowFindBestModal(false)}>
@@ -587,64 +604,70 @@ export const StockMarketScreen: React.FC<StockMarketScreenProps> = ({
                 <View style={[styles.table, { minWidth: 560 }]}>
                   <View style={styles.tableHeader}>
                     <Text style={[styles.th, { width: 50 }]}>RANK</Text>
-                    <Text style={[styles.th, { width: 150 }]}>SECURITY</Text>
+                    <Text style={[styles.th, { width: 155 }]}>SECURITY</Text>
                     <Text style={[styles.th, { width: 80 }]}>AI SCORE</Text>
                     <Text style={[styles.th, { width: 85 }]}>LTP (৳)</Text>
                     <Text style={[styles.th, { width: 95 }]}>TARGET (৳)</Text>
                     <Text style={[styles.th, { width: 85 }]}>UPSIDE %</Text>
                   </View>
 
-                  {[
-                    { rank: '#1', symbol: 'SQURPHARMA', name: 'Square Pharmaceuticals', score: 92, ltp: 218.4, target: 264.8, upside: '+21.2%' },
-                    { rank: '#2', symbol: 'BRACBANK', name: 'BRAC Bank PLC', score: 90, ltp: 42.8, target: 54.0, upside: '+26.2%' },
-                    { rank: '#3', symbol: 'EBL', name: 'Eastern Bank PLC', score: 89, ltp: 28.6, target: 35.5, upside: '+24.1%' },
-                    { rank: '#4', symbol: 'LHBL', name: 'LafargeHolcim Bangladesh', score: 86, ltp: 68.2, target: 82.0, upside: '+20.2%' },
-                    { rank: '#5', symbol: 'MARICO', name: 'Marico Bangladesh Ltd.', score: 85, ltp: 2450.0, target: 2890.0, upside: '+18.0%' },
-                  ].map((row, idx) => (
-                    <View key={row.symbol} style={[styles.tableRow, idx === 0 && { backgroundColor: '#F0FDF4' }]}>
-                      <Text style={[styles.td, { width: 50, fontWeight: '900', color: idx === 0 ? '#16A34A' : '#0F172A' }]}>{row.rank}</Text>
-                      <View style={{ width: 150, paddingRight: 6 }}>
+                  {rankedTop5.map((row, idx) => {
+                    const upsidePct = row.ltp > 0 ? Math.round(((row.ensembleTargetPrice - row.ltp) / row.ltp) * 1000) / 10 : 0;
+                    return (
+                    <TouchableOpacity
+                      key={row.symbol}
+                      style={[styles.tableRow, idx === 0 && { backgroundColor: '#F0FDF4' }]}
+                      onPress={() => setSelectedStock(row)}
+                    >
+                      <Text style={[styles.td, { width: 50, fontWeight: '900', color: idx === 0 ? '#16A34A' : '#0F172A' }]}>#{idx + 1}</Text>
+                      <View style={{ width: 155, paddingRight: 6 }}>
                         <Text style={{ fontWeight: '800', color: '#0F172A' }} numberOfLines={1}>{row.symbol}</Text>
-                        <Text style={{ fontSize: 11, color: '#64748B' }} numberOfLines={1}>{row.name}</Text>
+                        <Text style={{ fontSize: 12, color: '#64748B' }} numberOfLines={1}>{row.companyName}</Text>
                       </View>
-                      <Text style={[styles.td, { width: 80, fontWeight: '900', color: '#16A34A' }]}>{row.score}/100</Text>
+                      <Text style={[styles.td, { width: 80, fontWeight: '900', color: '#16A34A' }]}>{row.totalAiScore}/100</Text>
                       <Text style={[styles.td, { width: 85, fontWeight: '700' }]}>৳{row.ltp}</Text>
-                      <Text style={[styles.td, { width: 95, fontWeight: '800', color: '#0284C7' }]}>৳{row.target}</Text>
-                      <Text style={[styles.td, { width: 85, fontWeight: '900', color: '#16A34A' }]}>{row.upside}</Text>
-                    </View>
-                  ))}
+                      <Text style={[styles.td, { width: 95, fontWeight: '800', color: '#0284C7' }]}>৳{row.ensembleTargetPrice}</Text>
+                      <Text style={[styles.td, { width: 85, fontWeight: '900', color: upsidePct >= 0 ? '#16A34A' : '#DC2626' }]}>
+                        {upsidePct >= 0 ? '+' : ''}{upsidePct}%
+                      </Text>
+                    </TouchableOpacity>
+                    );
+                  })}
                 </View>
               </ScrollView>
 
-              {/* Explainable Why #1 Breakdown */}
-              <View style={[styles.thesisBox, { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0', marginTop: 12 }]}>
-                <Text style={{ fontSize: 13, fontWeight: '900', color: '#0369A1', marginBottom: 6 }}>
-                  💡 WHY #1? (EXPLAINABLE MULTI-FACTOR EVIDENCE FOR SQUARE PHARMA)
-                </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {[
-                    '✓ Undervalued: DCF margin of safety > 23.4%',
-                    '✓ Strong earnings: 14.5% 5-Yr EPS CAGR',
-                    '✓ Positive cash flow: ৳285 Cr Free Cash Flow',
-                    '✓ Strong ROE: 16.5% sustained average',
-                    '✓ Bullish technical structure: Rebound off major support',
-                    '✓ Positive AI forecast: +21.2% ensemble upside target',
-                    '✓ Low accounting risk: Piotroski 9/9, Altman Z 8.4, Beneish -2.84',
-                    '✓ Attractive risk/reward: 1:3.4 reward-to-risk ratio',
-                  ].map((bullet, i) => (
-                    <View key={i} style={{ width: '48%', minWidth: 260, backgroundColor: '#FFFFFF', padding: 6, borderRadius: Radius.sm, borderWidth: 1, borderColor: '#E2E8F0' }}>
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#166534' }}>{bullet}</Text>
-                    </View>
-                  ))}
+              {/* Dynamic Explainable Why #1 Breakdown */}
+              {top1 && (
+                <View style={[styles.thesisBox, { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0', marginTop: 12 }]}>
+                  <Text style={{ fontSize: 13, fontWeight: '900', color: '#0F172A', marginBottom: 6 }}>
+                    💡 WHY #{1}: {top1.companyName.toUpperCase()} ({top1.symbol})
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {[
+                      `✓ Current LTP: ৳${top1.ltp} vs DCF Fair Value ৳${top1.dcfIntrinsicValue} (${top1.marginOfSafetyPercent}% margin of safety)`,
+                      `✓ Valuation Ratio: P/E ${top1.peRatio}x • EPS ৳${top1.eps}`,
+                      `✓ Profitability: ROE ${top1.roePercent}% • Operating Margin ${top1.operatingMarginPercent}%`,
+                      `✓ Dividend Yield: ${top1.dividendYieldPercent}% • Sector: ${top1.sector}`,
+                    ].map((bullet, i) => (
+                      <View key={i} style={{ flex: 1, minWidth: 230, backgroundColor: '#FFFFFF', padding: 8, borderRadius: Radius.sm, borderWidth: 1, borderColor: '#E2E8F0' }}>
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#166534' }}>{bullet}</Text>
+                      </View>
+                    ))}
+                  </View>
                 </View>
-              </View>
+              )}
             </GlassCard>
-          )}
+            );
+          })()}
 
           {/* Top 4 AI Recommendations Cards */}
-          <Text style={styles.sectionHeading}>🏆 TOP AI PICKS (CONFIDENCE SCORED & EXPLAINABLE)</Text>
+          <Text style={styles.sectionHeading}>🏆 TOP AI PICKS (COMPUTED FROM LIVE TRACKED EQUITIES)</Text>
           <View style={styles.picksGrid}>
-            {DSE_STOCK_UNIVERSE.slice(0, 4).map((stock) => (
+            {[...liveMergedUniverse]
+              .filter((s) => s.exchange === 'DSE' || s.exchange === 'CSE')
+              .sort((a, b) => b.totalAiScore - a.totalAiScore)
+              .slice(0, 4)
+              .map((stock) => (
               <TouchableOpacity
                 key={stock.symbol}
                 style={styles.pickCardWrapper}

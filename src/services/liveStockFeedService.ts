@@ -994,11 +994,24 @@ export interface RawDseScrapedQuote {
 async function fetchOfficialDseLiveQuotes(): Promise<Map<string, RawDseScrapedQuote>> {
   const quoteMap = new Map<string, RawDseScrapedQuote>();
   const dseTargetUrl = 'https://www.dsebd.org/latest_share_price_scroll_l.php';
-  const proxyEndpoints = [
+
+  // Priority 1: User's own private Cloudflare Worker / DSE Proxy URL (zero untrusted third-party relays)
+  let customWorkerUrl = '';
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      customWorkerUrl = (window.localStorage.getItem('mh_custom_worker_url') || '').trim().replace(/\/+$/, '');
+    }
+  } catch (e) {}
+
+  const proxyEndpoints: string[] = [];
+  if (customWorkerUrl) {
+    proxyEndpoints.push(`${customWorkerUrl}/dse`);
+  }
+  proxyEndpoints.push(
     `https://api.allorigins.win/raw?url=${encodeURIComponent(dseTargetUrl)}`,
     `https://corsproxy.io/?${encodeURIComponent(dseTargetUrl)}`,
-    `https://api.codetabs.com/v1/proxy?quest=${dseTargetUrl}`,
-  ];
+    `https://api.codetabs.com/v1/proxy?quest=${dseTargetUrl}`
+  );
 
   let htmlText = '';
   for (const url of proxyEndpoints) {
@@ -1247,8 +1260,8 @@ class LiveStockFeedService {
 
         return {
           ...stock,
-          updatedAt: hasRealDseFeed ? `Official DSE (${timestamp})` : session.lastCloseDate,
-          isLiveQuote: session.isOpen || hasRealDseFeed,
+          updatedAt: hasRealDseFeed ? `Cached (${session.lastCloseDate})` : `Reference Baseline (${session.lastCloseDate})`,
+          isLiveQuote: false,
         };
       })
     );

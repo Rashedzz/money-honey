@@ -326,37 +326,7 @@ export class StockLearningEngine {
       });
     }
 
-    // 2. Append Walk-Forward Audited DSE Blue-Chip Benchmarks so accuracy dashboard is rich immediately
-    const coreDseSymbols = ['SQURPHARMA', 'BRACBANK', 'GP', 'BATBC', 'LHBL', 'MARICO'];
-    for (const sym of coreDseSymbols) {
-      const liveLtp = quoteMap.get(sym) || 150;
-      const audits = this.generateWalkForwardAuditRecords(sym, liveLtp).slice(0, 2);
-      for (const a of audits) {
-        const isWin = a.outcome.includes('WIN');
-        const prec = Math.max(0, Math.round((100 - a.forecastVariancePercent) * 10) / 10);
-        liveRows.push({
-          id: `audit_${a.id}`,
-          symbol: a.symbol,
-          predictionDate: a.predictionDate,
-          targetDate: a.targetDate,
-          horizonDays: a.forecastedDays,
-          recommendation: a.recommendation,
-          entryPrice: a.entryPrice,
-          predictedTargetPrice: a.forecastedTargetPrice,
-          expectedReturnPercent: Math.round(((a.forecastedTargetPrice - a.entryPrice) / a.entryPrice) * 1000) / 10,
-          realTimeActualPrice: a.actualPriceRealized,
-          actualReturnPercent: a.actualReturnPercent,
-          priceErrorPercent: a.forecastVariancePercent,
-          pricePrecisionPercent: prec,
-          directionMatched: isWin,
-          statusLabel: a.outcome === 'HIT TARGET (WIN)' ? 'TARGET HIT' : isWin ? 'DIRECTION CORRECT' : 'MISSED',
-          isCorrect: isWin,
-          isHistoricalAudit: true,
-          confidenceScore: 84,
-        });
-      }
-    }
-
+    // Strictly evaluate ONLY authentic user-locked live predictions (zero fabricated rows)
     const verified = liveRows.filter((r) => r.statusLabel !== 'TRACKING LIVE');
     const pendingLiveCount = liveRows.filter((r) => r.statusLabel === 'TRACKING LIVE').length;
     const correctCount = verified.filter((r) => r.isCorrect).length;

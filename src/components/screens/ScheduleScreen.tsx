@@ -53,7 +53,8 @@ export const getStoredSchedules = (): ScheduledItem[] => {
       const isFresh = window.localStorage.getItem('mh_fresh_slate_user') === 'true';
       const rawSession = window.localStorage.getItem('money_honey_user_session');
       const activeId = rawSession ? JSON.parse(rawSession)?.id : null;
-      const isOwner = !isFresh && String(activeId || '').trim().toLowerCase() === 'rashed01';
+      const cleanId = String(activeId || '').trim().toLowerCase();
+      const isOwner = !isFresh && (cleanId === 'rashed' || cleanId === 'rashed01');
 
       const raw = window.localStorage.getItem(SCHEDULE_STORAGE_KEY);
       if (raw) {

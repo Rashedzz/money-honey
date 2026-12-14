@@ -273,7 +273,8 @@ export class AccountRecoveryService {
         const isFresh = window.localStorage.getItem('mh_fresh_slate_user') === 'true';
         const rawSession = window.localStorage.getItem('money_honey_user_session');
         const activeId = rawSession ? JSON.parse(rawSession)?.id : null;
-        isOwnerSession = !isFresh && String(activeId || '').trim().toLowerCase() === 'rashed01';
+        const cleanId = String(activeId || '').trim().toLowerCase();
+        isOwnerSession = !isFresh && (cleanId === 'rashed' || cleanId === 'rashed01');
       }
 
       const totalBal = currentAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);

@@ -79,8 +79,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ visible, onClose }) => {
         setErrorMsg('Please choose a User ID (at least 3 characters).');
         return;
       }
-      if (password.length < 4) {
-        setErrorMsg('Password must be at least 4 characters.');
+      if (password.length < 6) {
+        setErrorMsg('Password must be at least 6 characters.');
         return;
       }
       if (password !== confirmPassword) {

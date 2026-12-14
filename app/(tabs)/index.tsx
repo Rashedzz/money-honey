@@ -35,6 +35,9 @@ import { CountdownCard } from '../../src/components/dashboard/CountdownCard';
 import { EMIReminderCard } from '../../src/components/dashboard/EMIReminderCard';
 import { UniversalEntryModal, EntryType } from '../../src/components/modals/UniversalEntryModal';
 import { DynamicMoneyTree } from '../../src/components/visuals/DynamicMoneyTree';
+import { UndoToastBar } from '../../src/components/shared/UndoToastBar';
+import { AppLockScreen } from '../../src/components/shared/AppLockScreen';
+import { useAppTheme } from '../../src/theme/ThemeContext';
 
 // Auth System & Stock Market Modules
 import { useAuth } from '../../src/auth/AuthContext';
@@ -104,7 +107,8 @@ export default function MasterDashboardScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
 
-  const { user, isOnline, openAuthModal, closeAuthModal, isAuthModalVisible } = useAuth();
+  const { user, isOnline, openAuthModal, closeAuthModal, isAuthModalVisible, appLockEnabled, lockAppNow } = useAuth();
+  const { isDark, toggleTheme } = useAppTheme();
   const { stocks, summary: stockSummary, addStock, updateStockPrice, deleteStock } = useStocks();
 
   const [activeTab, setActiveTab] = useState<SidebarTabType>('dashboard');
@@ -112,7 +116,7 @@ export default function MasterDashboardScreen() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [birthDate, setBirthDateState] = useState<string>(() =>
-    getStoredData('mh_user_birthdate', user?.birthDate || '1985-11-18')
+    getStoredData('mh_user_birthdate', user?.birthDate || '')
   );
 
   const setBirthDate = (newDob: string) => {
@@ -306,6 +310,15 @@ export default function MasterDashboardScreen() {
   const assetSummary = evaluateAssets(assets);
   const insuranceSummary = calculateInsuranceSummary(policies, totalLoans);
 
+  // Strict Current Calendar Month (YYYY-MM) Cash Flow — never sums all-time history
+  const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+  const thisMonthIncomesList = incomes.filter(
+    (inc) => inc?.date && String(inc.date).startsWith(currentMonthPrefix)
+  );
+  const thisMonthExpensesList = expenses.filter(
+    (exp) => exp?.date && String(exp.date).startsWith(currentMonthPrefix)
+  );
+
   const currentIncomeItems = [
     ...(assetSummary.totalMonthlyAssetIncome > 0
       ? [
@@ -318,7 +331,7 @@ export default function MasterDashboardScreen() {
           },
         ]
       : []),
-    ...incomes.map((inc) => ({
+    ...thisMonthIncomesList.map((inc) => ({
       id: inc.id,
       name: inc.title || inc.name,
       sub: inc.category || 'Income',
@@ -330,14 +343,22 @@ export default function MasterDashboardScreen() {
   const totalCurrentIncome = currentIncomeItems.reduce((sum, item) => sum + item.amount, 0);
 
   const currentExpenseItems = [
-    ...loanList.map((loan) => ({
-      id: `loan_${loan.id}`,
-      name: `${loan.name || loan.title || 'Loan'} Debt Service`,
-      sub: loan.sub || 'Bank Liability',
-      amount: loan.amount > 100000 ? Math.round(loan.amount * 0.012) : loan.amount,
-      color: '#EF4444',
-    })),
-    ...expenses.map((exp) => ({
+    ...loanList
+      .map((loan) => {
+        const emi =
+          typeof loan.monthlyEMI === 'number' && loan.monthlyEMI > 0
+            ? loan.monthlyEMI
+            : 0;
+        return {
+          id: `loan_${loan.id}`,
+          name: `${loan.title || loan.name || 'Loan'} Monthly EMI`,
+          sub: loan.lenderName || loan.sub || 'Bank Liability',
+          amount: emi,
+          color: '#EF4444',
+        };
+      })
+      .filter((item) => item.amount > 0),
+    ...thisMonthExpensesList.map((exp) => ({
       id: exp.id,
       name: exp.title || exp.name,
       sub: exp.category || 'Expense',
@@ -541,6 +562,28 @@ export default function MasterDashboardScreen() {
                       {isSyncing ? 'Syncing...' : lastSyncedAt ? 'Cloud Synced' : 'Sync'}
                     </Text>
                   )}
+                </TouchableOpacity>
+              )}
+
+              {/* Light / Dark Executive Theme Toggle */}
+              <TouchableOpacity
+                style={styles.utilityOutlineBtn}
+                onPress={toggleTheme}
+                activeOpacity={0.8}
+              >
+                <Ionicons name={isDark ? 'sunny-outline' : 'moon-outline'} size={15} color="#0F172A" />
+                {isDesktop && <Text style={styles.utilityOutlineBtnText}>{isDark ? 'Light' : 'Dark'}</Text>}
+              </TouchableOpacity>
+
+              {/* 1-Tap App Lock Button (when PIN Lock enabled) */}
+              {appLockEnabled && (
+                <TouchableOpacity
+                  style={styles.utilityOutlineBtn}
+                  onPress={lockAppNow}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="lock-closed-outline" size={15} color="#0F172A" />
+                  {isDesktop && <Text style={styles.utilityOutlineBtnText}>Lock</Text>}
                 </TouchableOpacity>
               )}
 
@@ -1349,6 +1392,9 @@ export default function MasterDashboardScreen() {
       {/* User ID & Password Auth Modal (Mandatory Gate when Signed Out / New Device) */}
       <AuthModal visible={isAuthModalVisible || !user} onClose={closeAuthModal} />
 
+      {/* App Lock PIN / Master Password Overlay */}
+      <AppLockScreen />
+
       {/* Firebase Cloud Sync Engine Modal */}
       <FirebaseSyncModal
         visible={firebaseModalVisible}
@@ -1378,6 +1424,8 @@ export default function MasterDashboardScreen() {
           setIncomesState(TransactionManager.getStoredIncomes());
         }}
       />
+      {/* Floating 1-Tap Undo Toast Bar */}
+      <UndoToastBar />
     </SafeAreaView>
   );
 }

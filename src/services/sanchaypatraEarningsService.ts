@@ -372,7 +372,8 @@ export class SanchaypatraEarningsService {
         const isFresh = window.localStorage.getItem('mh_fresh_slate_user') === 'true';
         const rawSession = window.localStorage.getItem('money_honey_user_session');
         const activeId = rawSession ? JSON.parse(rawSession)?.id : null;
-        isOwner = !isFresh && String(activeId || '').trim().toLowerCase() === 'rashed01';
+        const cleanId = String(activeId || '').trim().toLowerCase();
+        isOwner = !isFresh && (cleanId === 'rashed' || cleanId === 'rashed01');
 
         const rawAssets =
           window.localStorage.getItem('mh_user_paper_assets') ||

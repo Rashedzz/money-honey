@@ -1,0 +1,49 @@
+rules_version = '2';
+
+// Money-Honey Production Firestore Security Rules
+// Deploy in Firebase Console -> Firestore Database -> Rules
+// Also enable: Firebase Console -> Authentication -> Sign-in method -> Email/Password
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    // Admin Rashed holds permanent master control across rashed & legacy rashed01 vaults
+    function isAdminRashed() {
+      return isSignedIn() && (
+        request.auth.token.email == 'rashed@vault.moneyhoney.app' ||
+        request.auth.token.email == 'rashed01@vault.moneyhoney.app'
+      );
+    }
+
+    // Strict owner match: each user can ONLY read/write their own vault path
+    function isVaultOwner(userId) {
+      return isSignedIn() && (
+        request.auth.token.email == (userId + '@vault.moneyhoney.app') ||
+        (userId == 'rashed01' && isAdminRashed())
+      );
+    }
+
+    // Private per-user financial collections
+    match /users/{userId}/data/{collectionId} {
+      allow read, write: if isVaultOwner(userId) || isAdminRashed();
+    }
+
+    // Email recovery lookup index (read-only for authenticated lookups, write only by owner/admin)
+    match /email_index/{emailKey} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && (
+        request.resource.data.userId.stringValue == request.auth.token.email.split('@')[0] ||
+        isAdminRashed()
+      );
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

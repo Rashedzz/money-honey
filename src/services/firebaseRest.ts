@@ -1,9 +1,13 @@
 /**
  * Firebase Firestore Direct REST Client & Synchronization Engine
- * Lightweight, zero-dependency cloud sync using Google Firestore v1 REST API.
+ * Lightweight cloud sync using Google Firestore v1 REST API with Firebase Auth JWT Bearer Tokens.
  * Project: money-honey-99f4d
  * Enforces strict per-user isolation: every user reads/writes ONLY under users/<their_user_id>/data/<collection>.
+ * Strips plaintext bank passwords before cloud transmission (only encrypted ciphertext allowed).
  */
+
+import { getValidFirebaseIdToken } from './firebaseAuthRest';
+import { isEncryptedVaultSecret } from '../utils/cryptoVault';
 
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyCv_1bO4D-dcCLT1j9Ml-_iNsd26rVi7Ag',
@@ -35,7 +39,11 @@ export type FirebaseDataType =
   | 'watchlist'
   | 'paper_trading'
   | 'stock_predictions'
-  | 'sanchaypatra_coupons';
+  | 'sanchaypatra_coupons'
+  | 'net_worth_history'
+  | 'dse_price_alerts'
+  | 'recurring_templates'
+  | 'family_members';
 
 const STORAGE_MAP: Record<FirebaseDataType, string> = {
   bank_accounts: 'mh_user_bank_accounts',
@@ -56,7 +64,17 @@ const STORAGE_MAP: Record<FirebaseDataType, string> = {
   paper_trading: 'mh_virtual_portfolio',
   stock_predictions: 'mh_stock_ai_prediction_journal',
   sanchaypatra_coupons: 'mh_sanchaypatra_coupons_status',
+  net_worth_history: 'mh_net_worth_snapshots',
+  dse_price_alerts: 'mh_dse_price_alerts',
+  recurring_templates: 'mh_recurring_entry_templates',
+  family_members: 'mh_family_vault_members',
 };
+
+function normalizeCloudUserId(rawId: string): string {
+  const clean = rawId.trim().toLowerCase();
+  if (clean === 'rashed01') return 'rashed';
+  return clean;
+}
 
 function resolveActiveUserId(explicitUserId?: string | null): string | null {
   try {
@@ -66,9 +84,8 @@ function resolveActiveUserId(explicitUserId?: string | null): string | null {
       if (rawSession) {
         const parsed = JSON.parse(rawSession);
         if (parsed && parsed.id) {
-          const sessionId = String(parsed.id).trim().toLowerCase();
-          // Strictly forbid cross-user reads or writes
-          if (explicitUserId && explicitUserId.trim().toLowerCase() !== sessionId) {
+          const sessionId = normalizeCloudUserId(String(parsed.id));
+          if (explicitUserId && normalizeCloudUserId(explicitUserId) !== sessionId) {
             return null;
           }
           if (isAuthed || window.localStorage.getItem('money_honey_registered_users')) {
@@ -79,6 +96,30 @@ function resolveActiveUserId(explicitUserId?: string | null): string | null {
     }
   } catch (e) {}
   return null;
+}
+
+function sanitizeBeforeCloudPush(dataType: FirebaseDataType, data: any): any {
+  if (dataType === 'bank_accounts' && Array.isArray(data)) {
+    return data.map((acc) => {
+      if (!acc || typeof acc !== 'object') return acc;
+      const copy = { ...acc };
+      // NEVER upload plaintext bank app passwords to cloud Firestore
+      if (copy.bankAppPassword && !isEncryptedVaultSecret(copy.bankAppPassword)) {
+        copy.bankAppPassword = '';
+      }
+      return copy;
+    });
+  }
+  return data;
+}
+
+async function buildAuthHeaders(userId: string): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = await getValidFirebaseIdToken(userId);
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 export class FirebaseCloudSync {
@@ -96,10 +137,12 @@ export class FirebaseCloudSync {
     }
 
     try {
+      const safeData = sanitizeBeforeCloudPush(dataType, data);
       const url = `${BASE_URL}/users/${validUserId}/data/${dataType}?key=${FIREBASE_CONFIG.apiKey}`;
+      const headers = await buildAuthHeaders(validUserId);
       const payload = {
         fields: {
-          payloadJson: { stringValue: JSON.stringify(data) },
+          payloadJson: { stringValue: JSON.stringify(safeData) },
           updatedAt: { stringValue: new Date().toISOString() },
           ownerId: { stringValue: validUserId },
           device: { stringValue: typeof window !== 'undefined' ? 'web_pwa' : 'mobile' },
@@ -108,7 +151,7 @@ export class FirebaseCloudSync {
 
       const res = await fetch(url, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       });
 
@@ -136,8 +179,18 @@ export class FirebaseCloudSync {
     }
 
     try {
-      const url = `${BASE_URL}/users/${validUserId}/data/${dataType}?key=${FIREBASE_CONFIG.apiKey}`;
-      const res = await fetch(url, { method: 'GET' });
+      const headers = await buildAuthHeaders(validUserId);
+      let url = `${BASE_URL}/users/${validUserId}/data/${dataType}?key=${FIREBASE_CONFIG.apiKey}`;
+      let res = await fetch(url, { method: 'GET', headers });
+
+      // Seamless legacy migration for Admin Rashed: fall back to 'rashed01' if 'rashed' doc not created yet
+      if ((!res.ok || res.status === 404) && validUserId === 'rashed') {
+        const legacyUrl = `${BASE_URL}/users/rashed01/data/${dataType}?key=${FIREBASE_CONFIG.apiKey}`;
+        const legacyRes = await fetch(legacyUrl, { method: 'GET', headers });
+        if (legacyRes.ok) {
+          res = legacyRes;
+        }
+      }
 
       if (!res.ok) {
         const errText = await res.text();
@@ -163,13 +216,11 @@ export class FirebaseCloudSync {
               0
             );
 
-            // If local has positive balances for this user and remote is empty or 0, preserve local
             if (localTotal > 0 && remoteTotal === 0) {
               this.pushCategory('bank_accounts', localAccounts, validUserId);
               return { success: true, data: localAccounts };
             }
 
-            // Non-destructive merge for the same authenticated user
             const mergedMap = new Map<string, any>();
             if (Array.isArray(localAccounts)) {
               localAccounts.forEach((a: any) => mergedMap.set(a.id, a));
@@ -183,6 +234,8 @@ export class FirebaseCloudSync {
                 mergedMap.set(r.id, {
                   ...loc,
                   ...r,
+                  // Preserve locally encrypted bank password if cloud copy is stripped
+                  bankAppPassword: loc.bankAppPassword || r.bankAppPassword || '',
                   currentBalance:
                     loc.currentBalance > 0 && (!r.currentBalance || r.currentBalance === 0)
                       ? loc.currentBalance

@@ -12,7 +12,12 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing, Radius } from '../../src/theme';
 import { GlassCard } from '../../src/components/shared/GlassCard';
-import { useAuth } from '../../src/auth/AuthContext';
+import { useAuth, getLocalVaultSecretKey } from '../../src/auth/AuthContext';
+import {
+  encryptVaultSecret,
+  decryptVaultSecret,
+  isEncryptedVaultSecret,
+} from '../../src/utils/cryptoVault';
 import { FirebaseSyncService } from '../../src/services/firebaseSync';
 import { FormDraftManager } from '../../src/utils/formDrafts';
 import { BiometricService } from '../../src/utils/biometrics';
@@ -37,7 +42,7 @@ export const saveStoredBankAccounts = (list: BankAccountItem[]) => {
 };
 
 export default function AccountsScreen() {
-  const { user } = useAuth();
+  const { user, verifyCurrentUserPassword, unlockAppWithPin } = useAuth();
   const [accounts, setAccounts] = useState<BankAccountItem[]>(() => {
     const raw = TransactionManager.getAccountsWithCash();
     const total = raw.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
@@ -176,7 +181,8 @@ export default function AccountsScreen() {
     setAccountType(acc.accountType);
     setInitialBalance(acc.currentBalance.toString());
     setBankAppId(acc.bankAppId || '');
-    setBankAppPassword(acc.bankAppPassword || '');
+    // Do not prefill encrypted bank password unless user explicitly enters a replacement
+    setBankAppPassword('');
     setShowAddForm(true);
   };
 
@@ -205,6 +211,10 @@ export default function AccountsScreen() {
     }
 
     const parsedBal = parseFloat(initialBalance.replace(/,/g, '')) || 0;
+    const vaultKey = getLocalVaultSecretKey(user?.id);
+    const encryptedPw = bankAppPassword.trim()
+      ? encryptVaultSecret(bankAppPassword.trim(), vaultKey)
+      : editingAccount?.bankAppPassword || '';
 
     if (editingAccount) {
       // Edit existing
@@ -221,7 +231,7 @@ export default function AccountsScreen() {
               accountType,
               currentBalance: parsedBal,
               bankAppId: bankAppId.trim(),
-              bankAppPassword: bankAppPassword.trim(),
+              bankAppPassword: encryptedPw,
             }
           : a
       );
@@ -239,7 +249,7 @@ export default function AccountsScreen() {
         accountType,
         currentBalance: parsedBal,
         bankAppId: bankAppId.trim(),
-        bankAppPassword: bankAppPassword.trim(),
+        bankAppPassword: encryptedPw,
         color: '#0284C7',
       };
       updateAccountsList([newAcc, ...accounts]);
@@ -290,22 +300,32 @@ export default function AccountsScreen() {
     }
   };
 
-  const verifySecurityCode = (bypassPin?: boolean) => {
-    if (!bypassPin && !securityInputPin.trim()) {
-      setSecurityError('Please enter your security code or master password.');
+  const verifySecurityCode = async () => {
+    const code = securityInputPin.trim();
+    if (!code) {
+      setSecurityError('Please enter your Account Password or App Lock PIN.');
       return;
     }
 
-    // Unlocks for target account
-    if (securityModalTarget) {
-      setUnlockedAccounts((prev) => ({ ...prev, [securityModalTarget]: true }));
+    const validPassword = await verifyCurrentUserPassword(code);
+    const validPin = validPassword ? true : await unlockAppWithPin(code);
 
-      // Auto-relock after 60 seconds for banking security
-      setTimeout(() => {
-        setUnlockedAccounts((prev) => ({ ...prev, [securityModalTarget]: false }));
-      }, 60000);
+    if (!validPassword && !validPin) {
+      setSecurityError('Incorrect Account Password or App Lock PIN. Access denied.');
+      return;
     }
 
+    const targetId = securityModalTarget;
+    if (targetId) {
+      setUnlockedAccounts((prev) => ({ ...prev, [targetId]: true }));
+      // Auto-relock after 30 seconds for banking security
+      setTimeout(() => {
+        setUnlockedAccounts((prev) => ({ ...prev, [targetId]: false }));
+      }, 30000);
+    }
+
+    setSecurityInputPin('');
+    setSecurityError('');
     setSecurityModalTarget(null);
   };
 
@@ -676,7 +696,19 @@ export default function AccountsScreen() {
                           App ID: <Text style={{ fontWeight: '800', color: '#0F172A' }}>{acc.bankAppId || 'Not set'}</Text>
                         </Text>
                         <Text style={styles.credText}>
-                          Password: <Text style={{ fontWeight: '800', color: '#0F172A' }}>{acc.bankAppPassword || 'Not set'}</Text>
+                          Password:{' '}
+                          <Text style={{ fontWeight: '800', color: '#0F172A' }}>
+                            {(() => {
+                              if (!acc.bankAppPassword) return 'Not set';
+                              if (isEncryptedVaultSecret(acc.bankAppPassword)) {
+                                return (
+                                  decryptVaultSecret(acc.bankAppPassword, getLocalVaultSecretKey(user?.id)) ||
+                                  'Encrypted (unlock with original key)'
+                                );
+                              }
+                              return acc.bankAppPassword;
+                            })()}
+                          </Text>
                         </Text>
                         <Text style={{ fontSize: 11, color: '#16A34A', fontWeight: '700' }}>
                           ⏱️ Auto-locking in 30s
@@ -806,22 +838,12 @@ export default function AccountsScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.modalBtn, { backgroundColor: '#0284C7' }]}
-                onPress={() => verifySecurityCode(false)}
+                style={[styles.modalBtn, { backgroundColor: '#0F172A' }]}
+                onPress={() => verifySecurityCode()}
               >
                 <Text style={{ fontWeight: '800', color: '#FFFFFF' }}>Verify Password</Text>
               </TouchableOpacity>
             </View>
-
-            {/* Master Key One-Tap Device Bypass */}
-            <TouchableOpacity
-              style={styles.quickOwnerBypassBtn}
-              onPress={() => verifySecurityCode(true)}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="key-outline" size={14} color="#0284C7" />
-              <Text style={styles.quickOwnerBypassText}>Device Owner Quick Unlock (Bypass PIN)</Text>
-            </TouchableOpacity>
           </View>
         </View>
       </Modal>

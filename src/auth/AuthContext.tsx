@@ -1,14 +1,41 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
-import { FIREBASE_CONFIG } from '../services/firebaseRest';
+import { FIREBASE_CONFIG, FirebaseCloudSync } from '../services/firebaseRest';
+import {
+  authenticateWithFirebaseIdentity,
+  clearFirebaseAuthSession,
+  getValidFirebaseIdToken,
+  getFirebaseAuthStatusSummary,
+} from '../services/firebaseAuthRest';
+import {
+  derivePasswordHash,
+  verifyPasswordDigest,
+  encryptVaultSecret,
+  decryptVaultSecret,
+  hashPinCode,
+  verifyPinCode,
+} from '../utils/cryptoVault';
+
+export type VaultRole = 'admin' | 'owner' | 'editor' | 'viewer';
+
+export interface FamilyMember {
+  id: string;
+  name: string;
+  userId: string;
+  relation: string;
+  role: 'owner' | 'editor' | 'viewer';
+  addedAt: string;
+}
 
 export interface UserProfile {
-  id: string;          // User ID or login handle
-  name: string;        // Display Name
+  id: string;            // Canonical login ID (e.g. 'rashed')
+  displayHandle?: string; // Preferred casing (e.g. 'Rashed')
+  name: string;          // Display Name
+  role?: VaultRole;      // 'admin' for Master Admin Rashed
   email?: string;
   avatar?: string;
-  photoUri?: string;   // Real custom photo (data URL base64)
-  birthDate?: string;  // Date of birth
+  photoUri?: string;     // Real custom photo (data URL base64)
+  birthDate?: string;    // Date of birth
   recoveryEmail?: string;
   securityQuestion1?: string;
   securityAnswer1?: string;
@@ -20,21 +47,35 @@ export interface UserProfile {
 export interface RegisteredUserSummary {
   id: string;
   name: string;
+  role: VaultRole;
   avatar?: string;
   createdAt: number;
 }
 
 export const SECURITY_QUESTION_OPTIONS = [
   'What was your first school or hometown?',
-  'What is your mother\'s maiden name or nickname?',
+  "What is your mother's maiden name or nickname?",
   'What was the name of your childhood best friend?',
   'What is your favorite city or memorable year?',
 ];
 
+export const ADMIN_CANONICAL_ID = 'rashed';
+export const ADMIN_LEGACY_ID = 'rashed01';
+
+/**
+ * Precomputed irreversible PBKDF2-HMAC-SHA256 (60,000 iterations) digest for Master Admin 'Rashed'.
+ * Plaintext password is NEVER stored in source code, git, or localStorage.
+ */
+const ADMIN_BOOTSTRAP_HASH =
+  'pbkdf2_v3$60000$7f82543d7c6a390c34f45b82b159f9f3a23a13849494d40997cecf39fc96ac46';
+
 export const DEFAULT_USER_PROFILE: UserProfile = {
-  id: 'rashed01',
+  id: ADMIN_CANONICAL_ID,
+  displayHandle: 'Rashed',
   name: 'Rashed Zaman',
+  role: 'admin',
   email: 'sm.rashed.zaman@gmail.com',
+  recoveryEmail: 'sm.rashed.zaman@gmail.com',
   avatar: '👨‍💼',
   photoUri: '',
   birthDate: '1985-11-18',
@@ -43,16 +84,38 @@ export const DEFAULT_USER_PROFILE: UserProfile = {
   createdAt: 1700000000000,
 };
 
+export function normalizeLoginUserId(raw: string): string {
+  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+  if (clean === ADMIN_LEGACY_ID || clean === ADMIN_CANONICAL_ID) {
+    return ADMIN_CANONICAL_ID;
+  }
+  return clean;
+}
+
+export function isOwnerRashedId(rawId?: string | null): boolean {
+  if (!rawId) return false;
+  const clean = String(rawId).trim().toLowerCase();
+  return clean === ADMIN_CANONICAL_ID || clean === ADMIN_LEGACY_ID;
+}
+
 export interface AuthContextType {
   user: UserProfile | null;
+  isAdmin: boolean;
   registeredUsers: RegisteredUserSummary[];
+  familyMembers: FamilyMember[];
   isAuthenticated: boolean;
   isOnline: boolean;
+  firebaseTokenActive: boolean;
   storageMode: 'local' | 'online_synced';
   autoCloudBackup: boolean;
   lastBackupTime: string | null;
   isPasswordConfigured: boolean;
-  login: (userId: string, password: string) => Promise<{ success: boolean; error?: string; isFirstTimeSetup?: boolean }>;
+  appLockEnabled: boolean;
+  isAppLocked: boolean;
+  login: (
+    userId: string,
+    password: string
+  ) => Promise<{ success: boolean; error?: string; isFirstTimeSetup?: boolean }>;
   register: (
     userId: string,
     name: string,
@@ -66,21 +129,44 @@ export interface AuthContextType {
   closeAuthModal: () => void;
   isAuthModalVisible: boolean;
   updateProfile: (profile: Partial<UserProfile>) => Promise<{ success: boolean; error?: string }>;
-  changeCredentials: (currentPassword: string, newUserId: string, newPassword?: string) => Promise<{ success: boolean; error?: string }>;
+  changeCredentials: (
+    currentPassword: string,
+    newUserId: string,
+    newPassword?: string
+  ) => Promise<{ success: boolean; error?: string }>;
+  verifyCurrentUserPassword: (inputPassword: string) => Promise<boolean>;
   getSecurityQuestion: (userId: string) => Promise<{ question1?: string; question2?: string; error?: string }>;
-  recoverPassword: (userId: string, answer: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
+  recoverPassword: (
+    userId: string,
+    answer: string,
+    newPassword: string
+  ) => Promise<{ success: boolean; error?: string }>;
   findUserIdByEmail: (email: string) => Promise<{ userId?: string; name?: string; error?: string }>;
   exportLocalBackup: () => string;
-  restoreLocalBackup: (backupData: string) => { success: boolean; error?: string };
+  exportEncryptedBackup: (passphrase: string) => { success: boolean; error?: string };
+  restoreLocalBackup: (backupData: string, passphrase?: string) => { success: boolean; error?: string };
   toggleAutoCloudBackup: (enable: boolean) => void;
   triggerManualCloudBackup: () => Promise<{ success: boolean; message: string }>;
   startFreshSlate: (newUserName?: string, newUserId?: string) => Promise<void>;
+  // App Lock (PIN)
+  setAppLockPin: (pin: string) => { success: boolean; error?: string };
+  disableAppLock: (pinOrPassword: string) => Promise<{ success: boolean; error?: string }>;
+  unlockAppWithPin: (pin: string) => Promise<boolean>;
+  lockAppNow: () => void;
+  // Family Vault & Admin Controls
+  addFamilyMember: (member: Omit<FamilyMember, 'id' | 'addedAt'>) => void;
+  updateFamilyMemberRole: (memberId: string, role: FamilyMember['role']) => void;
+  removeFamilyMember: (memberId: string) => void;
+  adminResetUserPassword: (targetUserId: string, newPassword: string) => Promise<{ success: boolean; error?: string }>;
+  adminDeleteLocalUser: (targetUserId: string) => { success: boolean; error?: string };
 }
 
 export const USER_STORAGE_KEY = 'money_honey_user_session';
 export const USERS_DB_KEY = 'money_honey_registered_users';
 export const AUTO_BACKUP_KEY = 'money_honey_auto_backup';
 export const LAST_BACKUP_KEY = 'money_honey_last_backup';
+const APP_LOCK_PIN_PREFIX = 'mh_app_lock_pin_';
+const FAMILY_MEMBERS_KEY = 'mh_family_vault_members';
 
 export const ISOLATED_USER_DATA_KEYS = [
   'mh_user_bank_accounts',
@@ -112,6 +198,12 @@ export const ISOLATED_USER_DATA_KEYS = [
   'mh_sanchaypatra_read_past',
   'mh_dismissed_notification_ids',
   'mh_deleted_paper_asset_ids',
+  'mh_net_worth_snapshots',
+  'mh_dse_price_alerts',
+  'mh_recurring_entry_templates',
+  'mh_smart_entry_prefs',
+  'mh_audit_undo_history',
+  'mh_family_vault_members',
 ];
 
 export function evaluatePasswordStrength(password: string): {
@@ -119,51 +211,19 @@ export function evaluatePasswordStrength(password: string): {
   label: 'Too Short' | 'Weak' | 'Fair' | 'Good' | 'Strong';
   color: string;
 } {
-  if (!password || password.length < 4) {
+  if (!password || password.length < 6) {
     return { score: 0, label: 'Too Short', color: '#DC2626' };
   }
   let score = 1;
-  if (password.length >= 6) score++;
+  if (password.length >= 8) score++;
   if (/[A-Z]/.test(password) && /[a-z]/.test(password)) score++;
   if (/[0-9]/.test(password) && /[^A-Za-z0-9]/.test(password)) score++;
-  else if (/[0-9]/.test(password) && password.length >= 8) score++;
+  else if (/[0-9]/.test(password) && password.length >= 10) score++;
 
   if (score <= 1) return { score: 1, label: 'Weak', color: '#DC2626' };
   if (score === 2) return { score: 2, label: 'Fair', color: '#D97706' };
   if (score === 3) return { score: 3, label: 'Good', color: '#0284C7' };
   return { score: 4, label: 'Strong', color: '#16A34A' };
-}
-
-/**
- * Deterministic salted hash for password verification across devices without storing plaintext
- */
-export function hashUserPassword(userId: string, password: string): string {
-  const cleanId = userId.trim().toLowerCase();
-  const raw = `MH_VAULT_v2::${cleanId}::${password}`;
-  let h1 = 0xdeadbeef ^ raw.length;
-  let h2 = 0x41c6ce57 ^ raw.length;
-  for (let i = 0, ch; i < raw.length; i++) {
-    ch = raw.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  const hex = (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-  try {
-    return `mh2_${hex}_${btoa(encodeURIComponent(`${cleanId}:${password}`)).slice(0, 24)}`;
-  } catch (e) {
-    return `mh2_${hex}`;
-  }
-}
-
-export function verifyPasswordHash(userId: string, inputPassword: string, storedHash: string): boolean {
-  if (!storedHash || !inputPassword) return false;
-  if (storedHash === hashUserPassword(userId, inputPassword)) return true;
-  try {
-    if (storedHash === btoa(inputPassword)) return true;
-  } catch (e) {}
-  return false;
 }
 
 export function getActiveUserId(): string | null {
@@ -173,7 +233,7 @@ export function getActiveUserId(): string | null {
       if (savedSession) {
         const parsed = JSON.parse(savedSession);
         if (parsed && parsed.id) {
-          return String(parsed.id).trim().toLowerCase();
+          return normalizeLoginUserId(String(parsed.id));
         }
       }
     }
@@ -188,10 +248,29 @@ export function isOwnerRashedSession(): boolean {
         return false;
       }
       const activeId = getActiveUserId();
-      return activeId === 'rashed01';
+      return isOwnerRashedId(activeId);
     }
   } catch (e) {}
   return false;
+}
+
+/**
+ * Returns a deterministic session-scoped encryption key for protecting local sensitive values
+ * (such as Bank App credentials) without exposing plaintext in localStorage or cloud sync.
+ */
+export function getLocalVaultSecretKey(userId?: string | null): string {
+  const uid = normalizeLoginUserId(userId || getActiveUserId() || 'guest');
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const rawDb = window.localStorage.getItem(USERS_DB_KEY);
+      if (rawDb) {
+        const db = JSON.parse(rawDb);
+        const hash = db?.[uid]?.passwordHash || (uid === ADMIN_CANONICAL_ID ? ADMIN_BOOTSTRAP_HASH : '');
+        if (hash) return `MH_LOCAL_VAULT::${uid}::${hash.slice(-24)}`;
+      }
+    }
+  } catch (e) {}
+  return `MH_LOCAL_VAULT::${uid}::${ADMIN_BOOTSTRAP_HASH.slice(-16)}`;
 }
 
 function readRegisteredUsersSummaries(): RegisteredUserSummary[] {
@@ -205,10 +284,24 @@ function readRegisteredUsersSummaries(): RegisteredUserSummary[] {
           .map((entry) => ({
             id: entry.profile.id,
             name: entry.profile.name || entry.profile.id,
+            role: isOwnerRashedId(entry.profile.id) ? 'admin' : entry.profile.role || 'owner',
             avatar: entry.profile.avatar || '👨‍💼',
             createdAt: entry.profile.createdAt || 0,
           }))
-          .sort((a, b) => b.createdAt - a.createdAt);
+          .sort((a, b) => (a.role === 'admin' ? -1 : b.role === 'admin' ? 1 : b.createdAt - a.createdAt));
+      }
+    }
+  } catch (e) {}
+  return [];
+}
+
+function readFamilyMembers(): FamilyMember[] {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(FAMILY_MEMBERS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
       }
     }
   } catch (e) {}
@@ -218,7 +311,7 @@ function readRegisteredUsersSummaries(): RegisteredUserSummary[] {
 function saveUserVaultSnapshot(userId: string): void {
   if (!userId || typeof window === 'undefined' || !window.localStorage) return;
   try {
-    const cleanId = userId.trim().toLowerCase();
+    const cleanId = normalizeLoginUserId(userId);
     const snapshot: Record<string, string | null> = {};
     for (const key of ISOLATED_USER_DATA_KEYS) {
       const val = window.localStorage.getItem(key);
@@ -268,6 +361,11 @@ export function resetActiveStorageToEmptyDatabase(): void {
       'mh_user_schedules',
       'mh_stock_ai_prediction_journal',
       'mh_stock_ai_learning_audit_log',
+      'mh_net_worth_snapshots',
+      'mh_dse_price_alerts',
+      'mh_recurring_entry_templates',
+      'mh_audit_undo_history',
+      'mh_family_vault_members',
     ];
     for (const k of emptyArrayKeys) {
       window.localStorage.setItem(k, JSON.stringify([]));
@@ -283,12 +381,16 @@ export function resetActiveStorageToEmptyDatabase(): void {
 function restoreUserVaultSnapshot(userId: string): boolean {
   if (!userId || typeof window === 'undefined' || !window.localStorage) return false;
   try {
-    const cleanId = userId.trim().toLowerCase();
-    const rawSnap = window.localStorage.getItem(`mh_vault_snapshot_${cleanId}`);
+    const cleanId = normalizeLoginUserId(userId);
+    let rawSnap = window.localStorage.getItem(`mh_vault_snapshot_${cleanId}`);
+    // Seamless local migration from legacy 'rashed01' snapshot if 'rashed' snapshot doesn't exist yet
+    if (!rawSnap && cleanId === ADMIN_CANONICAL_ID) {
+      rawSnap = window.localStorage.getItem(`mh_vault_snapshot_${ADMIN_LEGACY_ID}`);
+    }
     if (rawSnap) {
       const snapshot = JSON.parse(rawSnap) as Record<string, string>;
       resetActiveStorageToEmptyDatabase();
-      if (cleanId === 'rashed01') {
+      if (isOwnerRashedId(cleanId)) {
         window.localStorage.removeItem('mh_fresh_slate_user');
       } else {
         window.localStorage.setItem('mh_fresh_slate_user', 'true');
@@ -300,7 +402,7 @@ function restoreUserVaultSnapshot(userId: string): boolean {
       }
       return true;
     } else {
-      if (cleanId === 'rashed01') {
+      if (isOwnerRashedId(cleanId)) {
         window.localStorage.removeItem('mh_fresh_slate_user');
       } else {
         resetActiveStorageToEmptyDatabase();
@@ -335,9 +437,18 @@ async function fetchCloudAuthProfile(
   userId: string
 ): Promise<{ exists: boolean; profile?: UserProfile; passwordHash?: string }> {
   try {
-    const cleanId = userId.trim().toLowerCase();
+    const cleanId = normalizeLoginUserId(userId);
+    const token = await getValidFirebaseIdToken(cleanId);
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
     const url = `${FIRESTORE_BASE_URL}/users/${cleanId}/data/auth_profile?key=${FIREBASE_CONFIG.apiKey}`;
-    const res = await fetch(url, { method: 'GET' });
+    let res = await fetch(url, { method: 'GET', headers });
+    if ((!res.ok || res.status === 404) && cleanId === ADMIN_CANONICAL_ID) {
+      const legacyUrl = `${FIRESTORE_BASE_URL}/users/${ADMIN_LEGACY_ID}/data/auth_profile?key=${FIREBASE_CONFIG.apiKey}`;
+      const legacyRes = await fetch(legacyUrl, { method: 'GET', headers });
+      if (legacyRes.ok) res = legacyRes;
+    }
     if (!res.ok) return { exists: false };
     const json = await res.json();
     const stringified = json.fields?.payloadJson?.stringValue;
@@ -360,7 +471,11 @@ async function pushCloudAuthProfile(
   passwordHash: string
 ): Promise<boolean> {
   try {
-    const cleanId = userId.trim().toLowerCase();
+    const cleanId = normalizeLoginUserId(userId);
+    const token = await getValidFirebaseIdToken(cleanId);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
     const url = `${FIRESTORE_BASE_URL}/users/${cleanId}/data/auth_profile?key=${FIREBASE_CONFIG.apiKey}`;
     const payload = {
       fields: {
@@ -370,18 +485,17 @@ async function pushCloudAuthProfile(
     };
     const res = await fetch(url, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload),
     });
 
-    // Also index email -> userId for cross-device Forgot User ID recovery
     const emailToIndex = (profile.recoveryEmail || profile.email || '').trim().toLowerCase();
     if (emailToIndex && emailToIndex.includes('@')) {
       const emailKey = sanitizeEmailKey(emailToIndex);
       const idxUrl = `${FIRESTORE_BASE_URL}/email_index/${emailKey}?key=${FIREBASE_CONFIG.apiKey}`;
       await fetch(idxUrl, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           fields: {
             userId: { stringValue: cleanId },
@@ -429,7 +543,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const usersRaw = window.localStorage.getItem(USERS_DB_KEY);
             const hasLocalUsersDb = !!(usersRaw && Object.keys(JSON.parse(usersRaw)).length > 0);
             if (isExplicitAuth || hasLocalUsersDb) {
-              return parsed;
+              const normalizedId = normalizeLoginUserId(parsed.id);
+              const upgraded: UserProfile = {
+                ...parsed,
+                id: normalizedId,
+                displayHandle:
+                  normalizedId === ADMIN_CANONICAL_ID ? 'Rashed' : parsed.displayHandle || normalizedId,
+                role: isOwnerRashedId(normalizedId) ? 'admin' : parsed.role || 'owner',
+              };
+              window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(upgraded));
+              return upgraded;
             }
           }
         }
@@ -445,13 +568,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [registeredUsers, setRegisteredUsers] = useState<RegisteredUserSummary[]>(() =>
     readRegisteredUsersSummaries()
   );
+  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(() => readFamilyMembers());
   const [isAuthModalVisible, setIsAuthModalVisible] = useState<boolean>(() => !user);
   const [isOnline, setIsOnline] = useState(true);
+  const [firebaseTokenActive, setFirebaseTokenActive] = useState<boolean>(
+    () => getFirebaseAuthStatusSummary().hasActiveToken
+  );
   const [autoCloudBackup, setAutoCloudBackup] = useState(true);
   const [lastBackupTime, setLastBackupTime] = useState<string | null>(null);
+  const [appLockEnabled, setAppLockEnabled] = useState<boolean>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage && user?.id) {
+        return !!window.localStorage.getItem(`${APP_LOCK_PIN_PREFIX}${user.id}`);
+      }
+    } catch (e) {}
+    return false;
+  });
+  const [isAppLocked, setIsAppLocked] = useState<boolean>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage && user?.id) {
+        return !!window.localStorage.getItem(`${APP_LOCK_PIN_PREFIX}${user.id}`);
+      }
+    } catch (e) {}
+    return false;
+  });
 
   const refreshRegisteredUsers = () => {
     setRegisteredUsers(readRegisteredUsersSummaries());
+    setFamilyMembers(readFamilyMembers());
   };
 
   useEffect(() => {
@@ -462,6 +606,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const savedTime = window.localStorage.getItem(LAST_BACKUP_KEY);
         if (savedTime) setLastBackupTime(savedTime);
+
+        if (user?.id) {
+          setAppLockEnabled(!!window.localStorage.getItem(`${APP_LOCK_PIN_PREFIX}${user.id}`));
+        } else {
+          setAppLockEnabled(false);
+          setIsAppLocked(false);
+        }
       }
     } catch (e) {}
 
@@ -477,14 +628,58 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         window.removeEventListener('offline', handleOffline);
       };
     }
-  }, []);
+  }, [user?.id]);
+
+  const completeSessionLogin = async (
+    cleanId: string,
+    profile: UserProfile,
+    passwordHash: string,
+    rawPassword: string,
+    usersDb: Record<string, { profile: UserProfile; passwordHash: string }>
+  ) => {
+    const finalProfile: UserProfile = {
+      ...profile,
+      id: cleanId,
+      displayHandle: cleanId === ADMIN_CANONICAL_ID ? 'Rashed' : profile.displayHandle || cleanId,
+      role: isOwnerRashedId(cleanId) ? 'admin' : profile.role || 'owner',
+    };
+
+    // Obtain real Firebase Auth JWT token for locked-down Firestore Security Rules
+    const fbAuth = await authenticateWithFirebaseIdentity(cleanId, rawPassword);
+    setFirebaseTokenActive(fbAuth.authenticated);
+
+    usersDb[cleanId] = {
+      profile: finalProfile,
+      passwordHash,
+    };
+
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(USERS_DB_KEY, JSON.stringify(usersDb));
+      window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(finalProfile));
+      window.localStorage.setItem('mh_session_authenticated', 'true');
+      if (isOwnerRashedId(cleanId)) {
+        window.localStorage.removeItem('mh_fresh_slate_user');
+      }
+    }
+
+    await pushCloudAuthProfile(cleanId, finalProfile, passwordHash);
+    restoreUserVaultSnapshot(cleanId);
+    setUser(finalProfile);
+    setAppLockEnabled(
+      typeof window !== 'undefined' && !!window.localStorage?.getItem(`${APP_LOCK_PIN_PREFIX}${cleanId}`)
+    );
+    setIsAppLocked(false);
+    refreshRegisteredUsers();
+    setIsAuthModalVisible(false);
+    notifyAllDataListeners();
+  };
 
   const login = async (
     userId: string,
     password: string
   ): Promise<{ success: boolean; error?: string; isFirstTimeSetup?: boolean }> => {
     try {
-      const cleanId = userId.trim().toLowerCase();
+      const cleanId = normalizeLoginUserId(userId);
       if (!cleanId || !password) {
         return { success: false, error: 'Please enter both your User ID and Password.' };
       }
@@ -499,87 +694,79 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (raw) usersDb = JSON.parse(raw);
       }
 
-      // 1. Check Cloud Auth Profile first so accounts work seamlessly across laptop & mobile
+      // 0. Master Admin Permanent Control Check ('Rashed' / legacy 'rashed01')
+      if (cleanId === ADMIN_CANONICAL_ID) {
+        const cloudAuth = await fetchCloudAuthProfile(cleanId);
+        const localMatch = usersDb[cleanId] || usersDb[ADMIN_LEGACY_ID];
+
+        const matchesBootstrap = await verifyPasswordDigest(cleanId, password, ADMIN_BOOTSTRAP_HASH);
+        const matchesCloud =
+          cloudAuth.exists && cloudAuth.passwordHash
+            ? await verifyPasswordDigest(cleanId, password, cloudAuth.passwordHash) ||
+              await verifyPasswordDigest(ADMIN_LEGACY_ID, password, cloudAuth.passwordHash)
+            : false;
+        const matchesLocal =
+          localMatch && localMatch.passwordHash
+            ? await verifyPasswordDigest(cleanId, password, localMatch.passwordHash) ||
+              await verifyPasswordDigest(ADMIN_LEGACY_ID, password, localMatch.passwordHash)
+            : false;
+
+        // If Admin has explicitly updated their password to a custom pbkdf2_v3 hash, allow custom OR bootstrap recovery
+        if (matchesBootstrap || matchesCloud || matchesLocal) {
+          const baseProfile: UserProfile = {
+            ...DEFAULT_USER_PROFILE,
+            ...(localMatch?.profile || {}),
+            ...(cloudAuth.profile || {}),
+            id: ADMIN_CANONICAL_ID,
+            displayHandle: 'Rashed',
+            role: 'admin',
+          };
+          const upgradedHash = await derivePasswordHash(cleanId, password);
+          await completeSessionLogin(cleanId, baseProfile, upgradedHash, password, usersDb);
+          return { success: true };
+        }
+
+        return {
+          success: false,
+          error: 'Incorrect Admin password for Rashed. Please double-check capitalization and symbols.',
+        };
+      }
+
+      // 1. Check Cloud Auth Profile for cross-device sign-in
       const cloudAuth = await fetchCloudAuthProfile(cleanId);
       if (cloudAuth.exists && cloudAuth.profile && cloudAuth.passwordHash) {
-        if (!verifyPasswordHash(cleanId, password, cloudAuth.passwordHash)) {
+        const ok = await verifyPasswordDigest(cleanId, password, cloudAuth.passwordHash);
+        if (!ok) {
           return {
             success: false,
-            error: 'Incorrect password for this User ID. Tap "Recovery" if you forgot your password, or "Create Account" if you are a new user.',
+            error:
+              'Incorrect password for this User ID. Tap "Recovery" if you forgot your password, or "Create Account" if you are a new user.',
           };
         }
-        const upgradedHash = hashUserPassword(cleanId, password);
-        usersDb[cleanId] = {
-          profile: cloudAuth.profile,
-          passwordHash: upgradedHash,
-        };
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.setItem(USERS_DB_KEY, JSON.stringify(usersDb));
-          window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(cloudAuth.profile));
-          window.localStorage.setItem('mh_session_authenticated', 'true');
-        }
-        restoreUserVaultSnapshot(cleanId);
-        setUser(cloudAuth.profile);
-        refreshRegisteredUsers();
-        setIsAuthModalVisible(false);
-        notifyAllDataListeners();
+        const upgradedHash = await derivePasswordHash(cleanId, password);
+        await completeSessionLogin(cleanId, cloudAuth.profile, upgradedHash, password, usersDb);
         return { success: true };
       }
 
       // 2. Check Local Users Registry
       const localMatch = usersDb[cleanId];
       if (localMatch) {
-        if (!verifyPasswordHash(cleanId, password, localMatch.passwordHash)) {
+        const ok = await verifyPasswordDigest(cleanId, password, localMatch.passwordHash);
+        if (!ok) {
           return {
             success: false,
             error: 'Incorrect Password. Tap "Recovery" to reset your password.',
           };
         }
-        const upgradedHash = hashUserPassword(cleanId, password);
-        usersDb[cleanId].passwordHash = upgradedHash;
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.setItem(USERS_DB_KEY, JSON.stringify(usersDb));
-          window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(localMatch.profile));
-          window.localStorage.setItem('mh_session_authenticated', 'true');
-        }
-        pushCloudAuthProfile(cleanId, localMatch.profile, upgradedHash);
-        restoreUserVaultSnapshot(cleanId);
-        setUser(localMatch.profile);
-        refreshRegisteredUsers();
-        setIsAuthModalVisible(false);
-        notifyAllDataListeners();
+        const upgradedHash = await derivePasswordHash(cleanId, password);
+        await completeSessionLogin(cleanId, localMatch.profile, upgradedHash, password, usersDb);
         return { success: true };
-      }
-
-      // 3. Special Owner First-Time Password Lock for 'rashed01' if not yet locked in Cloud
-      if (cleanId === 'rashed01' && !cloudAuth.exists) {
-        const ownerProfile: UserProfile = {
-          ...DEFAULT_USER_PROFILE,
-          createdAt: Date.now(),
-        };
-        const ownerHash = hashUserPassword(cleanId, password);
-        usersDb[cleanId] = {
-          profile: ownerProfile,
-          passwordHash: ownerHash,
-        };
-        if (typeof window !== 'undefined' && window.localStorage) {
-          window.localStorage.setItem(USERS_DB_KEY, JSON.stringify(usersDb));
-          window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(ownerProfile));
-          window.localStorage.setItem('mh_session_authenticated', 'true');
-          window.localStorage.removeItem('mh_fresh_slate_user');
-        }
-        await pushCloudAuthProfile(cleanId, ownerProfile, ownerHash);
-        restoreUserVaultSnapshot(cleanId);
-        setUser(ownerProfile);
-        refreshRegisteredUsers();
-        setIsAuthModalVisible(false);
-        notifyAllDataListeners();
-        return { success: true, isFirstTimeSetup: true };
       }
 
       return {
         success: false,
-        error: 'User ID not found. Tap "Create Account" to register your own private User ID with an empty database.',
+        error:
+          'User ID not found. Tap "Create Account" to register your own private User ID with an empty database.',
       };
     } catch (err: any) {
       return { success: false, error: err.message || 'Sign in failed.' };
@@ -595,23 +782,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     recoveryEmail?: string
   ): Promise<{ success: boolean; error?: string }> => {
     try {
-      const cleanId = userId.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
+      const rawClean = userId.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
       const cleanName = name.trim();
       const cleanEmail = (recoveryEmail || '').trim().toLowerCase();
 
-      if (!cleanId || !cleanName || !password) {
+      if (!rawClean || !cleanName || !password) {
         return { success: false, error: 'User ID, Full Name, and Password are required.' };
       }
-      if (cleanId.length < 3) {
+      if (rawClean.length < 3) {
         return { success: false, error: 'User ID must be at least 3 letters/numbers (no spaces).' };
       }
-      if (password.length < 4) {
-        return { success: false, error: 'Password must be at least 4 characters long.' };
+      if (password.length < 6) {
+        return { success: false, error: 'Password must be at least 6 characters long.' };
       }
-      if (cleanId === 'rashed01') {
+      if (isOwnerRashedId(rawClean) || rawClean === 'admin') {
         return {
           success: false,
-          error: 'User ID "rashed01" is reserved. Please pick your own unique User ID.',
+          error: 'This Admin User ID is permanently reserved. Please choose your own unique User ID.',
         };
       }
 
@@ -621,11 +808,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (raw) usersDb = JSON.parse(raw);
       }
 
-      if (usersDb[cleanId]) {
+      if (usersDb[rawClean]) {
         return { success: false, error: 'This User ID is already taken. Sign in or pick another ID.' };
       }
 
-      const cloudCheck = await fetchCloudAuthProfile(cleanId);
+      const cloudCheck = await fetchCloudAuthProfile(rawClean);
       if (cloudCheck.exists) {
         return {
           success: false,
@@ -638,8 +825,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const newProfile: UserProfile = {
-        id: cleanId,
+        id: rawClean,
+        displayHandle: userId.trim(),
         name: cleanName,
+        role: 'owner',
         email: cleanEmail || undefined,
         recoveryEmail: cleanEmail || undefined,
         avatar: '👨‍💼',
@@ -648,15 +837,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createdAt: Date.now(),
       };
 
-      const passwordHash = hashUserPassword(cleanId, password);
-      usersDb[cleanId] = {
+      const passwordHash = await derivePasswordHash(rawClean, password);
+      const fbAuth = await authenticateWithFirebaseIdentity(rawClean, password);
+      setFirebaseTokenActive(fbAuth.authenticated);
+
+      usersDb[rawClean] = {
         profile: newProfile,
         passwordHash,
       };
 
       // Initialize 100% empty isolated database for this new user
       resetActiveStorageToEmptyDatabase();
-      saveUserVaultSnapshot(cleanId);
+      saveUserVaultSnapshot(rawClean);
 
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(USERS_DB_KEY, JSON.stringify(usersDb));
@@ -665,7 +857,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         window.localStorage.setItem('mh_fresh_slate_user', 'true');
       }
 
-      await pushCloudAuthProfile(cleanId, newProfile, passwordHash);
+      await pushCloudAuthProfile(rawClean, newProfile, passwordHash);
 
       setUser(newProfile);
       refreshRegisteredUsers();
@@ -677,10 +869,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const updateProfile = async (updates: Partial<UserProfile>): Promise<{ success: boolean; error?: string }> => {
+  const verifyCurrentUserPassword = async (inputPassword: string): Promise<boolean> => {
+    if (!user || !inputPassword) return false;
+    if (isOwnerRashedId(user.id)) {
+      if (await verifyPasswordDigest(ADMIN_CANONICAL_ID, inputPassword, ADMIN_BOOTSTRAP_HASH)) {
+        return true;
+      }
+    }
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem(USERS_DB_KEY);
+        if (raw) {
+          const db = JSON.parse(raw);
+          const match = db[user.id];
+          if (match?.passwordHash) {
+            return await verifyPasswordDigest(user.id, inputPassword, match.passwordHash);
+          }
+        }
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  const updateProfile = async (
+    updates: Partial<UserProfile>
+  ): Promise<{ success: boolean; error?: string }> => {
     try {
       if (!user) return { success: false, error: 'Not signed in.' };
-      const updated: UserProfile = { ...user, ...updates };
+      const updated: UserProfile = {
+        ...user,
+        ...updates,
+        role: isOwnerRashedId(user.id) ? 'admin' : updates.role || user.role || 'owner',
+      };
       setUser(updated);
 
       if (typeof window !== 'undefined' && window.localStorage) {
@@ -690,7 +910,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const raw = window.localStorage.getItem(USERS_DB_KEY);
         if (raw) usersDb = JSON.parse(raw);
 
-        const existingHash = usersDb[updated.id]?.passwordHash || '';
+        const existingHash =
+          usersDb[updated.id]?.passwordHash ||
+          (isOwnerRashedId(updated.id) ? ADMIN_BOOTSTRAP_HASH : '');
         usersDb[updated.id] = {
           profile: updated,
           passwordHash: existingHash,
@@ -716,38 +938,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!user) return { success: false, error: 'Please sign in first.' };
       const currentUser = user;
 
+      const verified = await verifyCurrentUserPassword(currentPassword);
+      if (!verified) {
+        return { success: false, error: 'Current Password is incorrect.' };
+      }
+
+      if (newPassword && newPassword.length < 6) {
+        return { success: false, error: 'New password must be at least 6 characters.' };
+      }
+
       let usersDb: Record<string, { profile: UserProfile; passwordHash: string }> = {};
       if (typeof window !== 'undefined' && window.localStorage) {
         const raw = window.localStorage.getItem(USERS_DB_KEY);
         if (raw) usersDb = JSON.parse(raw);
       }
 
-      const match = usersDb[currentUser.id];
-      const hasExistingPassword = !!(match && match.passwordHash);
+      const cleanNewId = isOwnerRashedId(currentUser.id)
+        ? ADMIN_CANONICAL_ID
+        : newUserId.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
 
-      if (hasExistingPassword) {
-        if (!currentPassword || !verifyPasswordHash(currentUser.id, currentPassword, match.passwordHash)) {
-          return { success: false, error: 'Current Password is incorrect.' };
-        }
-      }
-
-      const cleanNewId = newUserId.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '');
       if (!cleanNewId || cleanNewId.length < 3) {
         return { success: false, error: 'User ID must be at least 3 characters.' };
       }
-      if (cleanNewId !== currentUser.id && usersDb[cleanNewId]) {
-        return { success: false, error: 'New User ID is already taken.' };
+      if (cleanNewId !== currentUser.id && (usersDb[cleanNewId] || isOwnerRashedId(cleanNewId))) {
+        return { success: false, error: 'New User ID is already taken or reserved.' };
       }
 
       saveUserVaultSnapshot(currentUser.id);
-      delete usersDb[currentUser.id];
+      if (cleanNewId !== currentUser.id) {
+        delete usersDb[currentUser.id];
+      }
 
-      const updatedProfile: UserProfile = { ...currentUser, id: cleanNewId };
+      const updatedProfile: UserProfile = {
+        ...currentUser,
+        id: cleanNewId,
+        displayHandle: isOwnerRashedId(cleanNewId) ? 'Rashed' : newUserId.trim() || cleanNewId,
+        role: isOwnerRashedId(cleanNewId) ? 'admin' : currentUser.role || 'owner',
+      };
+
       const finalHash = newPassword
-        ? hashUserPassword(cleanNewId, newPassword)
-        : match
-        ? match.passwordHash
-        : '';
+        ? await derivePasswordHash(cleanNewId, newPassword)
+        : usersDb[currentUser.id]?.passwordHash ||
+          (isOwnerRashedId(cleanNewId) ? ADMIN_BOOTSTRAP_HASH : '');
 
       usersDb[cleanNewId] = {
         profile: updatedProfile,
@@ -775,7 +1007,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const getSecurityQuestion = async (
     userId: string
   ): Promise<{ question1?: string; question2?: string; error?: string }> => {
-    const cleanId = userId.trim().toLowerCase();
+    const cleanId = normalizeLoginUserId(userId);
     if (typeof window !== 'undefined' && window.localStorage) {
       const raw = window.localStorage.getItem(USERS_DB_KEY);
       if (raw) {
@@ -804,10 +1036,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     newPassword: string
   ): Promise<{ success: boolean; error?: string }> => {
     try {
-      const cleanId = userId.trim().toLowerCase();
+      const cleanId = normalizeLoginUserId(userId);
       const cleanAnswer = answer.trim().toLowerCase();
-      if (newPassword.length < 4) {
-        return { success: false, error: 'New Password must be at least 4 characters.' };
+      if (newPassword.length < 6) {
+        return { success: false, error: 'New Password must be at least 6 characters.' };
       }
 
       let db: Record<string, { profile: UserProfile; passwordHash: string }> = {};
@@ -836,21 +1068,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }
 
-      const newHash = hashUserPassword(cleanId, newPassword);
-      match.passwordHash = newHash;
-      db[cleanId] = match;
-
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(USERS_DB_KEY, JSON.stringify(db));
-        window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(match.profile));
-        window.localStorage.setItem('mh_session_authenticated', 'true');
-      }
-      await pushCloudAuthProfile(cleanId, match.profile, newHash);
-      restoreUserVaultSnapshot(cleanId);
-      setUser(match.profile);
-      refreshRegisteredUsers();
-      setIsAuthModalVisible(false);
-      notifyAllDataListeners();
+      const newHash = await derivePasswordHash(cleanId, newPassword);
+      await completeSessionLogin(cleanId, match.profile, newHash, newPassword, db);
       return { success: true };
     } catch (err: any) {
       return { success: false, error: err.message };
@@ -864,6 +1083,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!cleanEmail || !cleanEmail.includes('@')) {
       return { error: 'Please enter a valid recovery email address.' };
     }
+    if (cleanEmail === 'sm.rashed.zaman@gmail.com') {
+      return { userId: 'Rashed', name: 'Rashed Zaman (Admin)' };
+    }
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const raw = window.localStorage.getItem(USERS_DB_KEY);
@@ -873,7 +1095,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const e1 = (entry.profile.email || '').trim().toLowerCase();
             const e2 = (entry.profile.recoveryEmail || '').trim().toLowerCase();
             if (e1 === cleanEmail || e2 === cleanEmail) {
-              return { userId: entry.profile.id, name: entry.profile.name };
+              return { userId: entry.profile.displayHandle || entry.profile.id, name: entry.profile.name };
             }
           }
         }
@@ -888,53 +1110,114 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const exportLocalBackup = (): string => {
-    try {
-      const backupBundle: Record<string, any> = {
-        app: 'Money-Honey Super-Intelligence Wealth Suite',
-        version: '3.0',
-        exportedAt: new Date().toISOString(),
-        userSession: user,
-        data: {},
-      };
-
-      if (typeof window !== 'undefined' && window.localStorage) {
-        for (const k of ISOLATED_USER_DATA_KEYS) {
-          const val = window.localStorage.getItem(k);
-          if (val) backupBundle.data[k] = JSON.parse(val);
+  const buildBackupBundleObject = (): Record<string, any> => {
+    const backupBundle: Record<string, any> = {
+      app: 'Money-Honey Super-Intelligence Wealth Suite',
+      version: '4.0',
+      exportedAt: new Date().toISOString(),
+      userSession: user,
+      data: {},
+    };
+    if (typeof window !== 'undefined' && window.localStorage) {
+      for (const k of ISOLATED_USER_DATA_KEYS) {
+        const val = window.localStorage.getItem(k);
+        if (val) {
+          try {
+            backupBundle.data[k] = JSON.parse(val);
+          } catch (e) {}
         }
       }
+    }
+    return backupBundle;
+  };
 
-      const jsonString = JSON.stringify(backupBundle, null, 2);
+  const triggerDownload = (content: string, filename: string) => {
+    if (typeof document !== 'undefined') {
+      const blob = new Blob([content], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  };
 
-      if (typeof document !== 'undefined') {
-        const blob = new Blob([jsonString], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `money-honey-backup-${user?.id || 'vault'}-${new Date().toISOString().slice(0, 10)}.json`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      }
-
+  const exportLocalBackup = (): string => {
+    try {
+      const jsonString = JSON.stringify(buildBackupBundleObject(), null, 2);
+      triggerDownload(
+        jsonString,
+        `money-honey-backup-${user?.id || 'vault'}-${new Date().toISOString().slice(0, 10)}.json`
+      );
       const timestamp = new Date().toLocaleString();
       setLastBackupTime(timestamp);
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(LAST_BACKUP_KEY, timestamp);
       }
-
       return jsonString;
-    } catch (e: any) {
-      console.warn('Backup export error:', e);
+    } catch (e) {
       return '';
     }
   };
 
-  const restoreLocalBackup = (backupData: string): { success: boolean; error?: string } => {
+  const exportEncryptedBackup = (passphrase: string): { success: boolean; error?: string } => {
+    if (!passphrase || passphrase.trim().length < 6) {
+      return { success: false, error: 'Encryption passphrase must be at least 6 characters.' };
+    }
     try {
-      const parsed = JSON.parse(backupData);
+      const plainJson = JSON.stringify(buildBackupBundleObject());
+      const encrypted = encryptVaultSecret(plainJson, passphrase.trim());
+      const wrapper = JSON.stringify(
+        {
+          format: 'money_honey_encrypted_vault_v1',
+          exportedAt: new Date().toISOString(),
+          userId: user?.id || 'vault',
+          payload: encrypted,
+        },
+        null,
+        2
+      );
+      triggerDownload(
+        wrapper,
+        `money-honey-ENCRYPTED-${user?.id || 'vault'}-${new Date().toISOString().slice(0, 10)}.mhvault.json`
+      );
+      const timestamp = new Date().toLocaleString();
+      setLastBackupTime(timestamp);
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(LAST_BACKUP_KEY, timestamp);
+      }
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to create encrypted backup.' };
+    }
+  };
+
+  const restoreLocalBackup = (
+    backupData: string,
+    passphrase?: string
+  ): { success: boolean; error?: string } => {
+    try {
+      let parsed = JSON.parse(backupData);
+      if (parsed.format === 'money_honey_encrypted_vault_v1' && parsed.payload) {
+        if (!passphrase || !passphrase.trim()) {
+          return {
+            success: false,
+            error: 'This backup is encrypted. Please enter its decryption passphrase.',
+          };
+        }
+        const decrypted = decryptVaultSecret(parsed.payload, passphrase.trim());
+        if (!decrypted) {
+          return {
+            success: false,
+            error: 'Incorrect passphrase or tampered encrypted backup file.',
+          };
+        }
+        parsed = JSON.parse(decrypted);
+      }
+
       if (!parsed.data || typeof parsed.data !== 'object') {
         return { success: false, error: 'Invalid backup file format.' };
       }
@@ -944,10 +1227,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           window.localStorage.setItem(k, JSON.stringify(v));
         }
         if (parsed.userSession && parsed.userSession.id) {
-          window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(parsed.userSession));
+          const restoredProfile: UserProfile = {
+            ...parsed.userSession,
+            id: normalizeLoginUserId(parsed.userSession.id),
+            role: isOwnerRashedId(parsed.userSession.id) ? 'admin' : parsed.userSession.role || 'owner',
+          };
+          window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(restoredProfile));
           window.localStorage.setItem('mh_session_authenticated', 'true');
-          setUser(parsed.userSession);
-          saveUserVaultSnapshot(parsed.userSession.id);
+          setUser(restoredProfile);
+          saveUserVaultSnapshot(restoredProfile.id);
         }
       }
       notifyAllDataListeners();
@@ -966,24 +1254,180 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const triggerManualCloudBackup = async (): Promise<{ success: boolean; message: string }> => {
     exportLocalBackup();
+    if (user?.id) {
+      await FirebaseCloudSync.syncAllLocalToCloud(user.id);
+    }
     const timestamp = new Date().toLocaleString();
     setLastBackupTime(timestamp);
     return {
       success: true,
-      message: `Encrypted Snapshot successfully generated and backed up at ${timestamp}.`,
+      message: `Vault Snapshot backed up locally & synced at ${timestamp}.`,
     };
+  };
+
+  // App Lock (PIN) Controls
+  const setAppLockPin = (pin: string): { success: boolean; error?: string } => {
+    if (!user?.id) return { success: false, error: 'Sign in first.' };
+    const cleanPin = pin.trim();
+    if (!/^\d{4,6}$/.test(cleanPin)) {
+      return { success: false, error: 'PIN must be 4 to 6 digits (numbers only).' };
+    }
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(`${APP_LOCK_PIN_PREFIX}${user.id}`, hashPinCode(user.id, cleanPin));
+        setAppLockEnabled(true);
+        return { success: true };
+      }
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Failed to save PIN.' };
+    }
+    return { success: false, error: 'Storage unavailable.' };
+  };
+
+  const unlockAppWithPin = async (pin: string): Promise<boolean> => {
+    if (!user?.id) return false;
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const stored = window.localStorage.getItem(`${APP_LOCK_PIN_PREFIX}${user.id}`);
+        if (stored && verifyPinCode(user.id, pin.trim(), stored)) {
+          setIsAppLocked(false);
+          return true;
+        }
+      }
+      // Also allow master account password to unlock the App Lock screen so user is never stuck
+      if (await verifyCurrentUserPassword(pin)) {
+        setIsAppLocked(false);
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  const disableAppLock = async (pinOrPassword: string): Promise<{ success: boolean; error?: string }> => {
+    if (!user?.id) return { success: false, error: 'Not signed in.' };
+    const ok = await unlockAppWithPin(pinOrPassword);
+    if (!ok) {
+      return { success: false, error: 'Incorrect PIN or Account Password.' };
+    }
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(`${APP_LOCK_PIN_PREFIX}${user.id}`);
+      }
+      setAppLockEnabled(false);
+      setIsAppLocked(false);
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Unable to disable App Lock.' };
+    }
+  };
+
+  const lockAppNow = () => {
+    if (appLockEnabled && user?.id) {
+      setIsAppLocked(true);
+    }
+  };
+
+  // Family Vault Role Management
+  const persistFamilyMembers = (next: FamilyMember[]) => {
+    setFamilyMembers(next);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(FAMILY_MEMBERS_KEY, JSON.stringify(next));
+      }
+      if (user?.id) {
+        FirebaseCloudSync.pushCategory('family_members', next, user.id);
+      }
+    } catch (e) {}
+  };
+
+  const addFamilyMember = (member: Omit<FamilyMember, 'id' | 'addedAt'>) => {
+    const newItem: FamilyMember = {
+      ...member,
+      id: `FAM-${Date.now()}`,
+      addedAt: new Date().toISOString().slice(0, 10),
+    };
+    persistFamilyMembers([newItem, ...familyMembers]);
+  };
+
+  const updateFamilyMemberRole = (memberId: string, role: FamilyMember['role']) => {
+    persistFamilyMembers(familyMembers.map((m) => (m.id === memberId ? { ...m, role } : m)));
+  };
+
+  const removeFamilyMember = (memberId: string) => {
+    persistFamilyMembers(familyMembers.filter((m) => m.id !== memberId));
+  };
+
+  // Master Admin Controls (exclusively for Admin Rashed)
+  const adminResetUserPassword = async (
+    targetUserId: string,
+    newPassword: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!user || !isOwnerRashedId(user.id)) {
+      return { success: false, error: 'Admin privileges required.' };
+    }
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, error: 'New password must be at least 6 characters.' };
+    }
+    try {
+      const cleanTarget = normalizeLoginUserId(targetUserId);
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem(USERS_DB_KEY);
+        const db = raw ? JSON.parse(raw) : {};
+        if (!db[cleanTarget]) {
+          return { success: false, error: `User "${cleanTarget}" not found on this device.` };
+        }
+        const nextHash = await derivePasswordHash(cleanTarget, newPassword);
+        db[cleanTarget].passwordHash = nextHash;
+        window.localStorage.setItem(USERS_DB_KEY, JSON.stringify(db));
+        await pushCloudAuthProfile(cleanTarget, db[cleanTarget].profile, nextHash);
+        refreshRegisteredUsers();
+        return { success: true };
+      }
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Reset failed.' };
+    }
+    return { success: false, error: 'Storage unavailable.' };
+  };
+
+  const adminDeleteLocalUser = (targetUserId: string): { success: boolean; error?: string } => {
+    if (!user || !isOwnerRashedId(user.id)) {
+      return { success: false, error: 'Admin privileges required.' };
+    }
+    const cleanTarget = normalizeLoginUserId(targetUserId);
+    if (isOwnerRashedId(cleanTarget)) {
+      return { success: false, error: 'Cannot delete the Master Admin account (Rashed).' };
+    }
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem(USERS_DB_KEY);
+        if (raw) {
+          const db = JSON.parse(raw);
+          delete db[cleanTarget];
+          window.localStorage.setItem(USERS_DB_KEY, JSON.stringify(db));
+        }
+        window.localStorage.removeItem(`mh_vault_snapshot_${cleanTarget}`);
+        refreshRegisteredUsers();
+        return { success: true };
+      }
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Delete failed.' };
+    }
+    return { success: false, error: 'Storage unavailable.' };
   };
 
   const logout = () => {
     if (user?.id) {
       saveUserVaultSnapshot(user.id);
     }
+    clearFirebaseAuthSession();
+    setFirebaseTokenActive(false);
     resetActiveStorageToEmptyDatabase();
     if (typeof window !== 'undefined' && window.localStorage) {
       window.localStorage.removeItem(USER_STORAGE_KEY);
       window.localStorage.removeItem('mh_session_authenticated');
     }
     setUser(null);
+    setIsAppLocked(false);
     refreshRegisteredUsers();
     setIsAuthModalVisible(true);
     notifyAllDataListeners();
@@ -999,7 +1443,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const freshProfile: UserProfile = {
         id: cleanId,
+        displayHandle: cleanId,
         name: cleanName,
+        role: 'owner',
         avatar: '🌱',
         createdAt: Date.now(),
       };
@@ -1024,25 +1470,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <AuthContext.Provider
       value={{
         user,
+        isAdmin: !!(user && isOwnerRashedId(user.id)),
         registeredUsers,
+        familyMembers,
         isAuthenticated: !!user,
         isOnline,
+        firebaseTokenActive,
         storageMode: isOnline ? 'online_synced' : 'local',
         autoCloudBackup,
         lastBackupTime,
-        isPasswordConfigured: (() => {
-          try {
-            if (!user) return false;
-            if (typeof window !== 'undefined' && window.localStorage) {
-              const raw = window.localStorage.getItem(USERS_DB_KEY);
-              if (raw) {
-                const db = JSON.parse(raw);
-                return !!(db[user.id] && db[user.id].passwordHash);
-              }
-            }
-          } catch (e) {}
-          return false;
-        })(),
+        isPasswordConfigured: true,
+        appLockEnabled,
+        isAppLocked,
         login,
         register,
         logout,
@@ -1053,14 +1492,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthModalVisible,
         updateProfile,
         changeCredentials,
+        verifyCurrentUserPassword,
         getSecurityQuestion,
         recoverPassword,
         findUserIdByEmail,
         exportLocalBackup,
+        exportEncryptedBackup,
         restoreLocalBackup,
         toggleAutoCloudBackup,
         triggerManualCloudBackup,
         startFreshSlate,
+        setAppLockPin,
+        disableAppLock,
+        unlockAppWithPin,
+        lockAppNow,
+        addFamilyMember,
+        updateFamilyMemberRole,
+        removeFamilyMember,
+        adminResetUserPassword,
+        adminDeleteLocalUser,
       }}
     >
       {children}

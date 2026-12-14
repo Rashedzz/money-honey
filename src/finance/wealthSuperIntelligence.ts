@@ -114,25 +114,19 @@ export function computeSuperIntelligenceSnapshot(): SuperIntelligenceSnapshot {
     projectsNetValue += pInc - pExp;
   }
 
-  // Monthly cash flow (this month or average fallback)
+  // Strict Current-Month Cash Flow (never silently falls back to all-time totals or inflates via Math.max)
   const nowMonth = new Date().toISOString().slice(0, 7);
   const thisMonthIncomes = incomes.filter((i) => i.date && i.date.startsWith(nowMonth));
   const thisMonthExpenses = expenses.filter((e) => e.date && e.date.startsWith(nowMonth));
 
-  const monthlyIncomeRecorded =
-    thisMonthIncomes.length > 0
-      ? thisMonthIncomes.reduce((s, i) => s + (i.amount || 0), 0)
-      : incomes.reduce((s, i) => s + (i.amount || 0), 0);
-
-  const monthlyExpenseRecorded =
-    thisMonthExpenses.length > 0
-      ? thisMonthExpenses.reduce((s, e) => s + (e.amount || 0), 0)
-      : expenses.reduce((s, e) => s + (e.amount || 0), 0);
+  const monthlyIncomeRecorded = thisMonthIncomes.reduce((s, i) => s + (i.amount || 0), 0);
+  const monthlyExpenseRecorded = thisMonthExpenses.reduce((s, e) => s + (e.amount || 0), 0);
 
   const monthlyPassiveIncome = Math.round(
     paperSummary.monthlyNetYield + assetSummary.totalMonthlyAssetIncome
   );
-  const monthlyIncome = Math.max(monthlyIncomeRecorded, monthlyPassiveIncome);
+  // True monthly cash flow: recorded income this month (if recorded) + estimated passive accrual only when not already recorded
+  const monthlyIncome = monthlyIncomeRecorded > 0 ? monthlyIncomeRecorded : monthlyPassiveIncome;
   const monthlyExpense = monthlyExpenseRecorded;
   const monthlyNetSurplus = monthlyIncome - monthlyExpense;
 

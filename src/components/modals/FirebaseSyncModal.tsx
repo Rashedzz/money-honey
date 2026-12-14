@@ -24,7 +24,7 @@ interface FirebaseSyncModalProps {
 export const FirebaseSyncModal: React.FC<FirebaseSyncModalProps> = ({
   visible,
   onClose,
-  userId = 'rashed01',
+  userId = '',
   onDataRestored,
 }) => {
   const [loading, setLoading] = useState(false);

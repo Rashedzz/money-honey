@@ -8,9 +8,12 @@ import {
   TouchableOpacity,
   ScrollView,
   useWindowDimensions,
+  Image,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, Radius } from '../../theme';
+import { DSAmountInput, DSDatePicker } from '../ui/DesignSystem';
 import { FormDraftManager } from '../../utils/formDrafts';
 import {
   TransactionManager,
@@ -169,6 +172,18 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
   const [expenseCategories, setExpenseCategories] = useState<FinancialCategory[]>([]);
   const [incomeCategories, setIncomeCategories] = useState<FinancialCategory[]>([]);
 
+  // Smart Data Entry Enhancements: Templates, Recent Autocomplete, Split Expense & Receipt Attachment
+  const [templates, setTemplates] = useState<
+    Array<{ id: string; type: 'expense' | 'income'; title: string; amount: string; category: string; accountId?: string }>
+  >([]);
+  const [recentTitles, setRecentTitles] = useState<string[]>([]);
+  const [splitMode, setSplitMode] = useState<boolean>(false);
+  const [splitRows, setSplitRows] = useState<Array<{ category: string; amount: string }>>([
+    { category: 'Groceries & Kitchen Supplies', amount: '' },
+    { category: 'Personal & Contingency Expenses', amount: '' },
+  ]);
+  const [receiptImageUri, setReceiptImageUri] = useState<string>('');
+
   // Sync initialType when modal opens
   useEffect(() => {
     if (visible && initialType) {
@@ -213,14 +228,45 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
     return () => unsub();
   }, [visible]);
 
-  // Load accounts & smart defaults
+  // Load accounts, smart last-used defaults, recurring templates & recent title history
   useEffect(() => {
     if (visible) {
       const accs = TransactionManager.getAccountsWithCash();
       setAccounts(accs);
+      let smartPrefs: any = {};
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const rawPrefs = window.localStorage.getItem('mh_smart_entry_prefs');
+          if (rawPrefs) smartPrefs = JSON.parse(rawPrefs);
+          const rawTpl = window.localStorage.getItem('mh_recurring_entry_templates');
+          if (rawTpl) {
+            const parsedTpl = JSON.parse(rawTpl);
+            if (Array.isArray(parsedTpl)) setTemplates(parsedTpl);
+          }
+        }
+      } catch (e) {}
+
+      // Build recent titles autocomplete list from actual history
+      const hist =
+        selectedType === 'income'
+          ? TransactionManager.getStoredIncomes().map((i) => i.title)
+          : TransactionManager.getStoredExpenses().map((e) => e.title);
+      const uniqueTitles = Array.from(new Set(hist.filter(Boolean))).slice(0, 6);
+      setRecentTitles(uniqueTitles);
+
       if (accs.length > 0) {
-        if (!selectedAccountId) setSelectedAccountId(accs[0].id);
-        if (!depositAccountId) setDepositAccountId(accs[0].id);
+        const prefExpAcc = smartPrefs.lastExpenseAccountId;
+        const prefIncAcc = smartPrefs.lastIncomeAccountId;
+        if (!selectedAccountId) {
+          setSelectedAccountId(
+            accs.some((a) => a.id === prefExpAcc) ? prefExpAcc : accs[0].id
+          );
+        }
+        if (!depositAccountId) {
+          setDepositAccountId(
+            accs.some((a) => a.id === prefIncAcc) ? prefIncAcc : accs[0].id
+          );
+        }
         const nonCash = accs.find((a) => a.accountType !== 'Physical Cash' && a.id !== CASH_IN_HAND_ID);
         if (nonCash) {
           setFromBankId(nonCash.id);
@@ -238,7 +284,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
         }
       }
     }
-  }, [visible]);
+  }, [visible, selectedType]);
 
   // Restore draft for standard types
   useEffect(() => {
@@ -298,7 +344,56 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
     setSavCertNo('');
     setDpsAlreadyDeposited('');
     setSavDeductNow(false);
+    setSplitMode(false);
+    setReceiptImageUri('');
     setFormError('');
+  };
+
+  const handleSaveAsTemplate = () => {
+    if (!title.trim() || !amount.trim()) {
+      setFormError('Enter a Title and Amount before saving as a 1-tap template.');
+      return;
+    }
+    if (selectedType !== 'expense' && selectedType !== 'income') return;
+    const newTpl = {
+      id: `TPL-${Date.now()}`,
+      type: selectedType as 'expense' | 'income',
+      title: title.trim(),
+      amount: amount.replace(/,/g, ''),
+      category: category.trim() || (selectedType === 'income' ? 'Salary' : 'Household & Living'),
+      accountId: selectedType === 'income' ? depositAccountId : selectedAccountId,
+    };
+    const next = [newTpl, ...templates.filter((t) => t.title.toLowerCase() !== newTpl.title.toLowerCase())].slice(0, 12);
+    setTemplates(next);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('mh_recurring_entry_templates', JSON.stringify(next));
+      }
+    } catch (e) {}
+    showToast(`Saved 1-tap template: "${newTpl.title}"`);
+  };
+
+  const handlePickReceiptPhoto = () => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'image/*';
+      input.onchange = (ev: any) => {
+        const file = ev.target?.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            setReceiptImageUri(reader.result);
+            showToast('Receipt photo attached!');
+          }
+        };
+        reader.readAsDataURL(file);
+      };
+      input.click();
+    } else {
+      showToast('Receipt camera upload works directly in Web / PWA browser.', 'info');
+    }
   };
 
   const handleSave = () => {
@@ -466,18 +561,68 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
     };
 
     if (selectedType === 'expense') {
-      const res = TransactionManager.recordExpense({
-        title: title.trim(),
-        amount: parsedAmount,
-        category: category.trim() || 'Household & Living',
-        accountId: selectedAccountId || accounts[0]?.id,
-        date: txDate || new Date().toISOString().split('T')[0],
-        linkedAssetId: extraField.trim() || undefined,
-        notes: subInfo.trim() || undefined,
-      });
-      payload = res.expense;
-      showToast(`Expense recorded: ৳${parsedAmount.toLocaleString('en-IN')}`);
+      // Remember smart preference for next time
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const cur = JSON.parse(window.localStorage.getItem('mh_smart_entry_prefs') || '{}');
+          window.localStorage.setItem(
+            'mh_smart_entry_prefs',
+            JSON.stringify({ ...cur, lastExpenseAccountId: selectedAccountId, lastExpenseCategory: category })
+          );
+        }
+      } catch (e) {}
+
+      if (splitMode) {
+        const validSplits = splitRows
+          .map((r) => ({ category: r.category.trim() || 'Household & Living', amount: parseFloat(r.amount.replace(/,/g, '')) || 0 }))
+          .filter((r) => r.amount > 0);
+        if (validSplits.length < 2) {
+          setFormError('In Split mode, enter amounts for at least 2 categories.');
+          return;
+        }
+        const splitGroupId = `SPL-${Date.now()}`;
+        let lastExp: any = null;
+        for (const sp of validSplits) {
+          const res = TransactionManager.recordExpense({
+            title: `${title.trim()} (${sp.category})`,
+            amount: sp.amount,
+            category: sp.category,
+            accountId: selectedAccountId || accounts[0]?.id,
+            date: txDate || new Date().toISOString().split('T')[0],
+            linkedAssetId: extraField.trim() || undefined,
+            notes: subInfo.trim() || 'Split transaction',
+            receiptImageUri: receiptImageUri || undefined,
+            splitGroupId,
+          });
+          lastExp = res.expense;
+        }
+        payload = lastExp;
+        const splitTotal = validSplits.reduce((s, r) => s + r.amount, 0);
+        showToast(`Split expense recorded (${validSplits.length} parts • ৳${splitTotal.toLocaleString('en-IN')})`);
+      } else {
+        const res = TransactionManager.recordExpense({
+          title: title.trim(),
+          amount: parsedAmount,
+          category: category.trim() || 'Household & Living',
+          accountId: selectedAccountId || accounts[0]?.id,
+          date: txDate || new Date().toISOString().split('T')[0],
+          linkedAssetId: extraField.trim() || undefined,
+          notes: subInfo.trim() || undefined,
+          receiptImageUri: receiptImageUri || undefined,
+        });
+        payload = res.expense;
+        showToast(`Expense recorded: ৳${parsedAmount.toLocaleString('en-IN')}`);
+      }
     } else if (selectedType === 'income') {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+          const cur = JSON.parse(window.localStorage.getItem('mh_smart_entry_prefs') || '{}');
+          window.localStorage.setItem(
+            'mh_smart_entry_prefs',
+            JSON.stringify({ ...cur, lastIncomeAccountId: depositAccountId, lastIncomeCategory: category })
+          );
+        }
+      } catch (e) {}
       const res = TransactionManager.recordIncome({
         title: title.trim(),
         amount: parsedAmount,
@@ -485,6 +630,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
         accountId: depositAccountId || accounts[0]?.id,
         date: txDate || new Date().toISOString().split('T')[0],
         notes: subInfo.trim() || undefined,
+        receiptImageUri: receiptImageUri || undefined,
       });
       payload = res.income;
       showToast(`Income added: +৳${parsedAmount.toLocaleString('en-IN')}`);
@@ -707,9 +853,10 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={[styles.overlay, isMobile && { padding: 8 }]}>
+    <Modal visible={visible} transparent animationType={isMobile ? 'slide' : 'fade'} onRequestClose={onClose}>
+      <View style={[styles.overlay, isMobile && styles.overlayBottomSheet]}>
         <View style={[styles.modalCard, isMobile && styles.modalCardMobile]}>
+          {isMobile && <View style={styles.sheetHandle} />}
           {/* Top Header */}
           <View style={styles.header}>
             <View style={styles.headerLeft}>
@@ -951,34 +1098,31 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>
-                      {selectedType === 'dps'
-                        ? 'MONTHLY INSTALLMENT AMOUNT (৳) *'
-                        : 'DEPOSIT / PRINCIPAL AMOUNT (৳) *'}
-                    </Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder={selectedType === 'dps' ? 'e.g. 5000 or 10000' : 'e.g. 500000'}
-                      placeholderTextColor={Colors.textMuted}
-                      keyboardType="numeric"
+                    <DSAmountInput
+                      label={
+                        selectedType === 'dps'
+                          ? 'MONTHLY INSTALLMENT AMOUNT (৳) *'
+                          : 'DEPOSIT / PRINCIPAL AMOUNT (৳) *'
+                      }
                       value={amount}
-                      onChangeText={setAmount}
+                      onChangeValue={setAmount}
+                      placeholder={selectedType === 'dps' ? '5,000' : '5,00,000'}
+                      presets={
+                        selectedType === 'dps'
+                          ? [
+                              { label: '৳2,000', value: '2000' },
+                              { label: '৳5,000', value: '5000' },
+                              { label: '৳10,000', value: '10000' },
+                              { label: '৳20,000', value: '20000' },
+                            ]
+                          : [
+                              { label: '৳1 Lakh', value: '100000' },
+                              { label: '৳3 Lakh', value: '300000' },
+                              { label: '৳5 Lakh', value: '500000' },
+                              { label: '৳10 Lakh', value: '1000000' },
+                            ]
+                      }
                     />
-                    {renderQuickAmountChips(
-                      selectedType === 'dps'
-                        ? [
-                            { label: '৳2,000', value: '2000' },
-                            { label: '৳5,000', value: '5000' },
-                            { label: '৳10,000', value: '10000' },
-                            { label: '৳20,000', value: '20000' },
-                          ]
-                        : [
-                            { label: '৳1 Lakh', value: '100000' },
-                            { label: '৳3 Lakh', value: '300000' },
-                            { label: '৳5 Lakh', value: '500000' },
-                            { label: '৳10 Lakh', value: '1000000' },
-                          ]
-                    )}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>YEARLY PROFIT / INTEREST RATE (%)</Text>
@@ -1110,13 +1254,10 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>OPENING / START DATE</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={Colors.textMuted}
+                    <DSDatePicker
+                      label="OPENING / START DATE"
                       value={txDate}
-                      onChangeText={(val) => {
+                      onChange={(val) => {
                         setTxDate(val);
                         if (val.length === 10) {
                           setSavMaturityDate(
@@ -1127,13 +1268,11 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                     />
                   </View>
                   <View style={styles.col}>
-                    <Text style={styles.label}>MATURITY / CLOSING DATE (AUTO-FILLED)</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={Colors.textMuted}
+                    <DSDatePicker
+                      label="MATURITY / CLOSING DATE (AUTO-FILLED)"
                       value={savMaturityDate}
-                      onChangeText={setSavMaturityDate}
+                      onChange={setSavMaturityDate}
+                      showQuickPresets={false}
                     />
                   </View>
                 </View>
@@ -1247,6 +1386,32 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
             {/* ==================== INCOME ==================== */}
             {selectedType === 'income' && (
               <>
+                {templates.filter((t) => t.type === 'income').length > 0 && (
+                  <View style={{ marginBottom: 6 }}>
+                    <Text style={styles.label}>⚡ 1-TAP SAVED INCOME TEMPLATES</Text>
+                    <View style={styles.sectorChips}>
+                      {templates
+                        .filter((t) => t.type === 'income')
+                        .map((tpl) => (
+                          <TouchableOpacity
+                            key={tpl.id}
+                            style={[styles.sectorChip, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }]}
+                            onPress={() => {
+                              setTitle(tpl.title);
+                              setAmount(tpl.amount);
+                              setCategory(tpl.category);
+                              if (tpl.accountId) setDepositAccountId(tpl.accountId);
+                            }}
+                          >
+                            <Text style={[styles.sectorChipText, { color: '#15803D' }]}>
+                              ⚡ {tpl.title} (৳{Number(tpl.amount).toLocaleString('en-IN')})
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                    </View>
+                  </View>
+                )}
+
                 <Text style={styles.label}>INCOME SOURCE / DESCRIPTION *</Text>
                 <TextInput
                   style={styles.input}
@@ -1255,24 +1420,30 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                   value={title}
                   onChangeText={setTitle}
                 />
+                {recentTitles.length > 0 && (
+                  <View style={styles.sectorChips}>
+                    {recentTitles.map((rt) => (
+                      <TouchableOpacity key={rt} style={styles.sectorChip} onPress={() => setTitle(rt)}>
+                        <Text style={styles.sectorChipText}>↺ {rt}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>AMOUNT RECEIVED (৳ BDT) *</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="e.g. 85000"
-                      placeholderTextColor={Colors.textMuted}
-                      keyboardType="numeric"
+                    <DSAmountInput
+                      label="AMOUNT RECEIVED (৳ BDT) *"
                       value={amount}
-                      onChangeText={setAmount}
+                      onChangeValue={setAmount}
+                      placeholder="85,000"
+                      presets={[
+                        { label: '৳10K', value: '10000' },
+                        { label: '৳25K', value: '25000' },
+                        { label: '৳50K', value: '50000' },
+                        { label: '৳1 Lakh', value: '100000' },
+                      ]}
                     />
-                    {renderQuickAmountChips([
-                      { label: '৳10K', value: '10000' },
-                      { label: '৳25K', value: '25000' },
-                      { label: '৳50K', value: '50000' },
-                      { label: '৳1 Lakh', value: '100000' },
-                    ])}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>CATEGORY</Text>
@@ -1362,15 +1533,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>DATE</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={Colors.textMuted}
-                      value={txDate}
-                      onChangeText={setTxDate}
-                    />
-                    {renderQuickDateChips()}
+                    <DSDatePicker label="DATE" value={txDate} onChange={setTxDate} />
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>NOTES (OPTIONAL)</Text>
@@ -1383,12 +1546,59 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                     />
                   </View>
                 </View>
+
+                <View style={styles.smartActionBar}>
+                  <TouchableOpacity style={styles.smartActionBtn} onPress={handleSaveAsTemplate}>
+                    <Ionicons name="bookmark-outline" size={16} color="#0F172A" />
+                    <Text style={styles.smartActionBtnText}>Save as 1-Tap Template</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.smartActionBtn} onPress={handlePickReceiptPhoto}>
+                    <Ionicons name="camera-outline" size={16} color="#0F172A" />
+                    <Text style={styles.smartActionBtnText}>
+                      {receiptImageUri ? '✓ Slip Attached' : 'Attach Slip Photo'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                {!!receiptImageUri && (
+                  <View style={styles.receiptPreviewRow}>
+                    <Image source={{ uri: receiptImageUri }} style={styles.receiptThumb} />
+                    <TouchableOpacity onPress={() => setReceiptImageUri('')}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#DC2626' }}>Remove Photo</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </>
             )}
 
             {/* ==================== EXPENSE ==================== */}
             {selectedType === 'expense' && (
               <>
+                {templates.filter((t) => t.type === 'expense').length > 0 && (
+                  <View style={{ marginBottom: 6 }}>
+                    <Text style={styles.label}>⚡ 1-TAP SAVED EXPENSE TEMPLATES</Text>
+                    <View style={styles.sectorChips}>
+                      {templates
+                        .filter((t) => t.type === 'expense')
+                        .map((tpl) => (
+                          <TouchableOpacity
+                            key={tpl.id}
+                            style={[styles.sectorChip, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}
+                            onPress={() => {
+                              setTitle(tpl.title);
+                              setAmount(tpl.amount);
+                              setCategory(tpl.category);
+                              if (tpl.accountId) setSelectedAccountId(tpl.accountId);
+                            }}
+                          >
+                            <Text style={[styles.sectorChipText, { color: '#B91C1C' }]}>
+                              ⚡ {tpl.title} (৳{Number(tpl.amount).toLocaleString('en-IN')})
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                    </View>
+                  </View>
+                )}
+
                 <Text style={styles.label}>WHAT DID YOU SPEND ON? *</Text>
                 <TextInput
                   style={styles.input}
@@ -1397,25 +1607,31 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                   value={title}
                   onChangeText={setTitle}
                 />
+                {recentTitles.length > 0 && (
+                  <View style={styles.sectorChips}>
+                    {recentTitles.map((rt) => (
+                      <TouchableOpacity key={rt} style={styles.sectorChip} onPress={() => setTitle(rt)}>
+                        <Text style={styles.sectorChipText}>↺ {rt}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>AMOUNT SPENT (৳ BDT) *</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="e.g. 2500"
-                      placeholderTextColor={Colors.textMuted}
-                      keyboardType="numeric"
+                    <DSAmountInput
+                      label="AMOUNT SPENT (৳ BDT) *"
                       value={amount}
-                      onChangeText={setAmount}
+                      onChangeValue={setAmount}
+                      placeholder="2,500"
+                      presets={[
+                        { label: '৳500', value: '500' },
+                        { label: '৳1,000', value: '1000' },
+                        { label: '৳2,500', value: '2500' },
+                        { label: '৳5,000', value: '5000' },
+                        { label: '৳10,000', value: '10000' },
+                      ]}
                     />
-                    {renderQuickAmountChips([
-                      { label: '৳500', value: '500' },
-                      { label: '৳1,000', value: '1000' },
-                      { label: '৳2,500', value: '2500' },
-                      { label: '৳5,000', value: '5000' },
-                      { label: '৳10,000', value: '10000' },
-                    ])}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>CATEGORY</Text>
@@ -1505,15 +1721,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>DATE</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={Colors.textMuted}
-                      value={txDate}
-                      onChangeText={setTxDate}
-                    />
-                    {renderQuickDateChips()}
+                    <DSDatePicker label="DATE" value={txDate} onChange={setTxDate} />
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>NOTES (OPTIONAL)</Text>
@@ -1526,6 +1734,77 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                     />
                   </View>
                 </View>
+
+                {/* Split Expense, Template & Receipt Photo Toolbar */}
+                <View style={styles.smartActionBar}>
+                  <TouchableOpacity
+                    style={[styles.smartActionBtn, splitMode && styles.smartActionBtnActive]}
+                    onPress={() => setSplitMode(!splitMode)}
+                  >
+                    <Ionicons name="git-branch-outline" size={16} color={splitMode ? '#FFFFFF' : '#0F172A'} />
+                    <Text style={[styles.smartActionBtnText, splitMode && { color: '#FFFFFF' }]}>
+                      {splitMode ? 'Split Mode On' : 'Split Categories'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={styles.smartActionBtn} onPress={handleSaveAsTemplate}>
+                    <Ionicons name="bookmark-outline" size={16} color="#0F172A" />
+                    <Text style={styles.smartActionBtnText}>Save Template</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity style={styles.smartActionBtn} onPress={handlePickReceiptPhoto}>
+                    <Ionicons name="camera-outline" size={16} color="#0F172A" />
+                    <Text style={styles.smartActionBtnText}>
+                      {receiptImageUri ? '✓ Receipt Attached' : 'Receipt Photo'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                {splitMode && (
+                  <View style={styles.splitBox}>
+                    <Text style={styles.splitBoxTitle}>SPLIT THIS EXPENSE ACROSS CATEGORIES</Text>
+                    {splitRows.map((sr, idx) => (
+                      <View key={idx} style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+                        <TextInput
+                          style={[styles.input, { flex: 1.5 }]}
+                          placeholder="Category name"
+                          placeholderTextColor="#94A3B8"
+                          value={sr.category}
+                          onChangeText={(txt) =>
+                            setSplitRows((prev) => prev.map((r, i) => (i === idx ? { ...r, category: txt } : r)))
+                          }
+                        />
+                        <TextInput
+                          style={[styles.input, { flex: 1 }]}
+                          placeholder="৳ Amount"
+                          placeholderTextColor="#94A3B8"
+                          keyboardType="numeric"
+                          value={sr.amount}
+                          onChangeText={(txt) =>
+                            setSplitRows((prev) => prev.map((r, i) => (i === idx ? { ...r, amount: txt } : r)))
+                          }
+                        />
+                      </View>
+                    ))}
+                    {splitRows.length < 4 && (
+                      <TouchableOpacity
+                        style={{ marginTop: 8 }}
+                        onPress={() => setSplitRows((prev) => [...prev, { category: '', amount: '' }])}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#2563EB' }}>+ Add Split Row</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+
+                {!!receiptImageUri && (
+                  <View style={styles.receiptPreviewRow}>
+                    <Image source={{ uri: receiptImageUri }} style={styles.receiptThumb} />
+                    <TouchableOpacity onPress={() => setReceiptImageUri('')}>
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: '#DC2626' }}>Remove Receipt</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </>
             )}
 
@@ -1573,21 +1852,18 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                     })}
                 </View>
 
-                <Text style={styles.label}>WITHDRAWAL AMOUNT (৳ BDT) *</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="e.g. 15000"
-                  placeholderTextColor={Colors.textMuted}
-                  keyboardType="numeric"
+                <DSAmountInput
+                  label="WITHDRAWAL AMOUNT (৳ BDT) *"
                   value={amount}
-                  onChangeText={setAmount}
+                  onChangeValue={setAmount}
+                  placeholder="15,000"
+                  presets={[
+                    { label: '৳5,000', value: '5000' },
+                    { label: '৳10,000', value: '10000' },
+                    { label: '৳20,000', value: '20000' },
+                    { label: '৳50,000', value: '50000' },
+                  ]}
                 />
-                {renderQuickAmountChips([
-                  { label: '৳5,000', value: '5000' },
-                  { label: '৳10,000', value: '10000' },
-                  { label: '৳20,000', value: '20000' },
-                  { label: '৳50,000', value: '50000' },
-                ])}
 
                 <View style={styles.previewCard}>
                   <Text style={styles.previewHeading}>DESTINATION: CASH IN HAND WALLET</Text>
@@ -1607,14 +1883,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>DATE</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={Colors.textMuted}
-                      value={txDate}
-                      onChangeText={setTxDate}
-                    />
+                    <DSDatePicker label="DATE" value={txDate} onChange={setTxDate} />
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>NOTE (OPTIONAL)</Text>
@@ -1719,21 +1988,18 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>TRANSFER AMOUNT (৳ BDT) *</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="e.g. 25000"
-                      placeholderTextColor={Colors.textMuted}
-                      keyboardType="numeric"
+                    <DSAmountInput
+                      label="TRANSFER AMOUNT (৳ BDT) *"
                       value={amount}
-                      onChangeText={setAmount}
+                      onChangeValue={setAmount}
+                      placeholder="25,000"
+                      presets={[
+                        { label: '৳5,000', value: '5000' },
+                        { label: '৳10,000', value: '10000' },
+                        { label: '৳25,000', value: '25000' },
+                        { label: '৳50,000', value: '50000' },
+                      ]}
                     />
-                    {renderQuickAmountChips([
-                      { label: '৳5,000', value: '5000' },
-                      { label: '৳10,000', value: '10000' },
-                      { label: '৳25,000', value: '25000' },
-                      { label: '৳50,000', value: '50000' },
-                    ])}
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>TRANSFER FEE / CHARGE (৳)</Text>
@@ -1750,14 +2016,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 <View style={rowStyle}>
                   <View style={styles.col}>
-                    <Text style={styles.label}>DATE</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={Colors.textMuted}
-                      value={txDate}
-                      onChangeText={setTxDate}
-                    />
+                    <DSDatePicker label="DATE" value={txDate} onChange={setTxDate} />
                   </View>
                   <View style={styles.col}>
                     <Text style={styles.label}>REFERENCE / NOTE</Text>
@@ -2193,6 +2452,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: Spacing.md,
   },
+  overlayBottomSheet: {
+    justifyContent: 'flex-end',
+    padding: 0,
+  },
+  sheetHandle: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 8,
+  },
   modalCard: {
     width: '96%',
     maxWidth: 680,
@@ -2215,11 +2486,69 @@ const styles = StyleSheet.create({
   },
   modalCardMobile: {
     width: '100%',
-    maxHeight: '95%',
+    maxHeight: '92%',
     paddingHorizontal: 14,
-    paddingTop: 14,
-    paddingBottom: 12,
-    borderRadius: Radius.lg,
+    paddingTop: 10,
+    paddingBottom: 16,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  smartActionBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 14,
+  },
+  smartActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: Radius.full,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  smartActionBtnActive: {
+    backgroundColor: '#0F172A',
+    borderColor: '#0F172A',
+  },
+  smartActionBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  splitBox: {
+    marginTop: 10,
+    backgroundColor: '#F8FAFC',
+    borderRadius: Radius.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  splitBoxTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  receiptPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 10,
+    backgroundColor: '#F8FAFC',
+    padding: 8,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  receiptThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: Radius.sm,
   },
   formScroll: {
     flex: 1,

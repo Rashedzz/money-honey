@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, Typography, Spacing, Radius } from '../../theme';
 import { GlassCard } from '../shared/GlassCard';
 import { QrCodeSvg } from '../shared/QrCodeSvg';
+import { SecurityAdminHubCard } from '../settings/SecurityAdminHubCard';
 import { LifeInsurancePolicy, BirthdayEvent } from '../../finance/insuranceBirthday';
 import { useAuth } from '../../auth/AuthContext';
 import { triggerTestNotification, sendSystemNotification } from '../../notifications/birthdayNotifier';
@@ -308,6 +309,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* Master Admin Command Center, App Lock PIN, Dark Mode, Encrypted Backup, Family Roles & Undo Log */}
+      <SecurityAdminHubCard />
+
       {/* 0. Dedicated Mobile App & PWA Installation Hub */}
       <GlassCard style={styles.card} padding={20} glowColor="#0284C7">
         <View style={styles.pwaHubHeader}>

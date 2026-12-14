@@ -20,6 +20,10 @@ import {
 import { TransactionManager, subscribeToBalanceUpdates } from '../../services/transactionManager';
 import { calculateEMI } from '../../finance/amortization';
 import { showAppAlert, showToast } from '../shared/GlobalDialogHost';
+import {
+  BangladeshWealthPowerPanel,
+  BangladeshSuiteSubTab,
+} from './BangladeshWealthPowerPanel';
 
 export interface SavingsGoalItem {
   id: string;
@@ -54,7 +58,17 @@ function saveGoals(list: SavingsGoalItem[]): void {
   } catch (e) {}
 }
 
-type PlannerTab = 'calculators' | 'goals' | 'zakat' | 'guide';
+type PlannerTab =
+  | 'nbr_tax'
+  | 'sanchay_fdr'
+  | 'loan_prepay'
+  | 'gold_zakat'
+  | 'remittance'
+  | 'nw_history'
+  | 'calculators'
+  | 'goals'
+  | 'zakat'
+  | 'guide';
 
 interface WealthPlannerScreenProps {
   stocksValue?: number;
@@ -72,7 +86,7 @@ export const WealthPlannerScreen: React.FC<WealthPlannerScreenProps> = ({
   const { width } = useWindowDimensions();
   const isMobile = width < 680;
 
-  const [activeTab, setActiveTab] = useState<PlannerTab>('calculators');
+  const [activeTab, setActiveTab] = useState<PlannerTab>('nbr_tax');
   const [refreshTick, setRefreshTick] = useState(0);
 
   // ==================== GOALS STATE ====================
@@ -291,38 +305,53 @@ export const WealthPlannerScreen: React.FC<WealthPlannerScreenProps> = ({
           Plan FDRs, DPS, and Loan EMIs in seconds, track life goals, calculate annual Zakat & tax, and understand every financial number in plain English.
         </Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 14 }}>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {(
-              [
-                { id: 'calculators', label: 'FDR / DPS / Loan Calculator', icon: 'calculator-outline' },
-                { id: 'goals', label: `Savings Goals (${goals.length})`, icon: 'flag-outline' },
-                { id: 'zakat', label: 'Zakat & Tax Estimator', icon: 'moon-outline' },
-                { id: 'guide', label: 'Health Check & Plain Guide', icon: 'bulb-outline' },
-              ] as const
-            ).map((t) => {
-              const active = activeTab === t.id;
-              return (
-                <TouchableOpacity
-                  key={t.id}
-                  style={[styles.navPill, active && styles.navPillActive]}
-                  onPress={() => setActiveTab(t.id)}
-                  activeOpacity={0.85}
-                >
-                  <Ionicons
-                    name={t.icon}
-                    size={15}
-                    color={active ? '#FFFFFF' : '#334155'}
-                  />
-                  <Text style={[styles.navPillText, active && styles.navPillTextActive]}>
-                    {t.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </ScrollView>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
+          {(
+            [
+              { id: 'nbr_tax', label: '🇧🇩 NBR Tax & IT-10B', icon: 'document-text-outline' },
+              { id: 'sanchay_fdr', label: '🛡️ Sanchaypatra Limits & FDR Ladder', icon: 'layers-outline' },
+              { id: 'loan_prepay', label: '💳 Loan Prepayment', icon: 'flash-outline' },
+              { id: 'gold_zakat', label: '🕌 Gold Zakat (BAJUS)', icon: 'moon-outline' },
+              { id: 'remittance', label: '🌍 Remittance & FX (2.5%)', icon: 'globe-outline' },
+              { id: 'nw_history', label: '📈 Net Worth History', icon: 'trending-up-outline' },
+              { id: 'calculators', label: 'FDR / DPS / EMI Calc', icon: 'calculator-outline' },
+              { id: 'goals', label: `Savings Goals (${goals.length})`, icon: 'flag-outline' },
+              { id: 'guide', label: 'Health & Guide', icon: 'bulb-outline' },
+            ] as const
+          ).map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <TouchableOpacity
+                key={t.id}
+                style={[styles.navPill, active && styles.navPillActive]}
+                onPress={() => setActiveTab(t.id)}
+                activeOpacity={0.85}
+              >
+                <Ionicons
+                  name={t.icon}
+                  size={15}
+                  color={active ? '#FFFFFF' : '#334155'}
+                />
+                <Text style={[styles.navPillText, active && styles.navPillTextActive]}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </GlassCard>
+
+      {/* ==================== BANGLADESH WEALTH POWER SUITE TABS ==================== */}
+      {(['nbr_tax', 'sanchay_fdr', 'loan_prepay', 'gold_zakat', 'remittance', 'nw_history'] as const).includes(
+        activeTab as any
+      ) && (
+        <BangladeshWealthPowerPanel
+          activeModule={activeTab as BangladeshSuiteSubTab}
+          stocksValue={stocksValue}
+          physicalAssetsValue={physicalAssetsValue}
+          loansTotal={loansTotal}
+        />
+      )}
 
       {/* ==================== TAB 1: INTERACTIVE CALCULATORS ==================== */}
       {activeTab === 'calculators' && (

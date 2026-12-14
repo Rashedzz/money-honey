@@ -32,13 +32,17 @@ export const ForecastAccuracyView: React.FC<ForecastAccuracyViewProps> = ({ symb
   const plotWidth = chartWidth - paddingLeft - paddingRight;
   const plotHeight = chartHeight - paddingTop - paddingBottom;
 
-  const allPrices = accuracy.timeline.flatMap((t) => [t.actualPrice, t.forecastedPrice, t.upperConfidenceBound, t.lowerConfidenceBound]);
+  const hasChartPoints = accuracy.timeline.length >= 2;
+  const allPrices = hasChartPoints
+    ? accuracy.timeline.flatMap((t) => [t.actualPrice, t.forecastedPrice, t.upperConfidenceBound, t.lowerConfidenceBound])
+    : [currentPrice || 100];
   const minP = Math.floor(Math.min(...allPrices) * 0.98);
   const maxP = Math.ceil(Math.max(...allPrices) * 1.02);
   const priceRange = maxP - minP || 1;
 
   const getX = (index: number) => {
-    return paddingLeft + (index / (accuracy.timeline.length - 1)) * plotWidth;
+    const denom = Math.max(1, accuracy.timeline.length - 1);
+    return paddingLeft + (index / denom) * plotWidth;
   };
 
   const getY = (p: number) => {
@@ -58,16 +62,10 @@ export const ForecastAccuracyView: React.FC<ForecastAccuracyViewProps> = ({ symb
       {/* Header & Date Range Selector */}
       <View style={styles.headerRow}>
         <View>
-          <Text style={styles.title}>🎯 AI RECOMMENDATION & FORECAST ACCURACY AUDIT</Text>
+          <Text style={styles.title}>🎯 REAL EMPIRICAL PREDICTION ACCURACY ({symbol})</Text>
           <Text style={styles.subtitle}>
-            Walk-forward empirical verification of AI Forecasted Price vs Actual Realized DSE Market Price
+            100% honest tracking: computed strictly from your real locked predictions vs live realized DSE prices (zero simulated history)
           </Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#16A34A' }} />
-            <Text style={{ fontSize: 10, fontWeight: '700', color: '#16A34A' }}>
-              Self-Learning Engine • Online Error Backpropagation Active
-            </Text>
-          </View>
         </View>
 
         {/* Date Range Selector */}
@@ -119,7 +117,17 @@ export const ForecastAccuracyView: React.FC<ForecastAccuracyViewProps> = ({ symb
         </View>
       </View>
 
-      {/* SVG Chart: Forecasted vs Actual Path */}
+      {/* SVG Chart: Forecasted vs Actual Path (only when >=2 real locked predictions exist) */}
+      {!accuracy.isEmpiricalDataAvailable ? (
+        <View style={{ backgroundColor: '#F8FAFC', borderRadius: Radius.md, padding: 20, borderWidth: 1, borderColor: '#E2E8F0', marginTop: Spacing.md, alignItems: 'center' }}>
+          <Text style={{ fontSize: 15, fontWeight: '800', color: '#0F172A', textAlign: 'center' }}>
+            No Real Locked Predictions for {symbol} Yet
+          </Text>
+          <Text style={{ fontSize: 13, color: '#475569', textAlign: 'center', marginTop: 6, maxWidth: 480, lineHeight: 19 }}>
+            We do not show fabricated accuracy charts. Open the "🎯 Predictions & Accuracy %" tab to lock a live AI prediction for {symbol} at today's price, then verify it as real DSE prices move!
+          </Text>
+        </View>
+      ) : hasChartPoints ? (
       <View style={{ marginTop: Spacing.md, overflow: 'hidden', alignItems: 'center' }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginBottom: 10, alignItems: 'center' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -213,6 +221,7 @@ export const ForecastAccuracyView: React.FC<ForecastAccuracyViewProps> = ({ symb
           })}
         </Svg>
       </View>
+      ) : null}
 
       {/* Audited Predictions vs Actual Verification Ledger Table (Responsive Cards on Mobile) */}
       <Text style={[styles.sectionHeading, { marginTop: Spacing.md }]}>

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, Radius } from '../../theme';
+import { DSDatePicker } from '../ui/DesignSystem';
 import { FirebaseSyncService } from '../../services/firebaseSync';
 import { useAuth } from '../../auth/AuthContext';
 import {
@@ -872,25 +873,21 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onBackToDashboar
               </View>
 
               <View style={styles.formRowTwo}>
-                <View style={[styles.formGroup, { flex: 1 }]}>
-                  <Text style={styles.formLabel}>START DATE</Text>
-                  <TextInput
-                    style={styles.formInput}
+                <View style={[styles.formGroup, { flex: 1, minWidth: 160 }]}>
+                  <DSDatePicker
+                    label="START DATE"
                     value={pStartDate}
-                    onChangeText={setPStartDate}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
+                    onChange={setPStartDate}
+                    showQuickPresets={false}
                   />
                 </View>
 
-                <View style={[styles.formGroup, { flex: 1 }]}>
-                  <Text style={styles.formLabel}>TARGET DATE</Text>
-                  <TextInput
-                    style={styles.formInput}
+                <View style={[styles.formGroup, { flex: 1, minWidth: 160 }]}>
+                  <DSDatePicker
+                    label="TARGET DATE"
                     value={pTargetDate}
-                    onChangeText={setPTargetDate}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor="#94A3B8"
+                    onChange={setPTargetDate}
+                    showQuickPresets={false}
                   />
                 </View>
               </View>

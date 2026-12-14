@@ -10,6 +10,7 @@
  */
 
 import { FirebaseSyncService } from './firebaseSync';
+import { AuditUndoService } from './auditUndoService';
 
 export interface BankAccountItem {
   id: string;
@@ -37,6 +38,8 @@ export interface ExpenseItem {
   paymentMethod: string;
   accountId?: string;
   notes?: string;
+  receiptImageUri?: string;
+  splitGroupId?: string;
 }
 
 export interface IncomeItem {
@@ -49,6 +52,7 @@ export interface IncomeItem {
   destinationAccount?: string;
   projectId?: string;
   notes?: string;
+  receiptImageUri?: string;
 }
 
 export interface TransferRecord {
@@ -192,7 +196,8 @@ export class TransactionManager {
         const rawSession = window.localStorage.getItem('money_honey_user_session');
         if (rawSession) {
           const parsed = JSON.parse(rawSession);
-          return parsed && String(parsed.id).trim().toLowerCase() === 'rashed01';
+          const id = parsed ? String(parsed.id).trim().toLowerCase() : '';
+          return id === 'rashed' || id === 'rashed01';
         }
       }
     } catch (e) {}
@@ -401,8 +406,12 @@ export class TransactionManager {
     linkedAssetId?: string;
     projectId?: string;
     notes?: string;
+    receiptImageUri?: string;
+    splitGroupId?: string;
     userId?: string;
+    skipAudit?: boolean;
   }): { expense: ExpenseItem; updatedAccounts: BankAccountItem[] } {
+    const beforeSnapshot = params.skipAudit ? null : AuditUndoService.captureCheckpoint();
     const {
       title,
       amount,
@@ -412,6 +421,8 @@ export class TransactionManager {
       linkedAssetId,
       projectId,
       notes,
+      receiptImageUri,
+      splitGroupId,
       userId,
     } = params;
 
@@ -454,6 +465,8 @@ export class TransactionManager {
       linkedAssetId,
       projectId,
       notes,
+      receiptImageUri,
+      splitGroupId,
     };
 
     const existingExpenses = this.getStoredExpenses();
@@ -462,6 +475,15 @@ export class TransactionManager {
     // Save changes
     this.saveAccounts(updatedAccounts, userId);
     this.saveExpenses(updatedExpenses, userId);
+
+    if (beforeSnapshot) {
+      AuditUndoService.recordAction({
+        actionType: 'EXPENSE_ADDED',
+        summary: `Added expense "${newExpense.title}" (৳${amount.toLocaleString('en-IN')})`,
+        amount,
+        beforeSnapshot,
+      });
+    }
 
     return { expense: newExpense, updatedAccounts };
   }
@@ -478,8 +500,11 @@ export class TransactionManager {
     date?: string;
     projectId?: string;
     notes?: string;
+    receiptImageUri?: string;
     userId?: string;
+    skipAudit?: boolean;
   }): { income: IncomeItem; updatedAccounts: BankAccountItem[] } {
+    const beforeSnapshot = params.skipAudit ? null : AuditUndoService.captureCheckpoint();
     const {
       title,
       amount,
@@ -488,6 +513,7 @@ export class TransactionManager {
       date = new Date().toISOString().split('T')[0],
       projectId,
       notes,
+      receiptImageUri,
       userId,
     } = params;
 
@@ -527,6 +553,7 @@ export class TransactionManager {
       destinationAccount,
       projectId,
       notes,
+      receiptImageUri,
     };
 
     const existingIncomes = this.getStoredIncomes();
@@ -534,6 +561,15 @@ export class TransactionManager {
 
     this.saveAccounts(updatedAccounts, userId);
     this.saveIncomes(updatedIncomes, userId);
+
+    if (beforeSnapshot) {
+      AuditUndoService.recordAction({
+        actionType: 'INCOME_ADDED',
+        summary: `Added income "${newIncome.title}" (+৳${amount.toLocaleString('en-IN')})`,
+        amount,
+        beforeSnapshot,
+      });
+    }
 
     return { income: newIncome, updatedAccounts };
   }
@@ -711,6 +747,7 @@ export class TransactionManager {
     const target = expenses.find((e) => e.id === expenseId);
     if (!target) return;
 
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
     const updatedExpenses = expenses.filter((e) => e.id !== expenseId);
     this.saveExpenses(updatedExpenses, userId);
 
@@ -723,6 +760,13 @@ export class TransactionManager {
       );
       this.saveAccounts(updatedAccounts, userId);
     }
+
+    AuditUndoService.recordAction({
+      actionType: 'EXPENSE_DELETED',
+      summary: `Deleted expense "${target.title}" (৳${target.amount.toLocaleString('en-IN')})`,
+      amount: target.amount,
+      beforeSnapshot,
+    });
   }
 
   /**
@@ -738,6 +782,7 @@ export class TransactionManager {
     const target = incomes.find((i) => i.id === incomeId);
     if (!target) return;
 
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
     const updatedIncomes = incomes.filter((i) => i.id !== incomeId);
     this.saveIncomes(updatedIncomes, userId);
 
@@ -750,6 +795,13 @@ export class TransactionManager {
       );
       this.saveAccounts(updatedAccounts, userId);
     }
+
+    AuditUndoService.recordAction({
+      actionType: 'INCOME_DELETED',
+      summary: `Deleted income "${target.title}" (৳${target.amount.toLocaleString('en-IN')})`,
+      amount: target.amount,
+      beforeSnapshot,
+    });
   }
 
   /**

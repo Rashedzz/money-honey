@@ -459,7 +459,8 @@ export class PaperAssetsManager {
         const rawSession = window.localStorage.getItem('money_honey_user_session');
         if (rawSession) {
           const parsed = JSON.parse(rawSession);
-          return parsed && String(parsed.id || '').trim().toLowerCase() === 'rashed01';
+          const id = parsed ? String(parsed.id || '').trim().toLowerCase() : '';
+          return id === 'rashed' || id === 'rashed01';
         }
       }
     } catch (e) {}
