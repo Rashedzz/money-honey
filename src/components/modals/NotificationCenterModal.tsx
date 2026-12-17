@@ -419,19 +419,23 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
+    width: '100%',
+    maxWidth: '100%',
     backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    padding: 12,
+    overflow: 'hidden',
   },
   modalCard: {
     width: '100%',
     maxWidth: 580,
+    minWidth: 0,
     maxHeight: '88%',
     backgroundColor: '#FFFFFF',
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: '#BAE6FD',
+    borderColor: '#CBD5E1',
     overflow: 'hidden',
     ...Platform.select({
       web: { boxShadow: '0 20px 45px rgba(2, 132, 199, 0.2)' } as any,

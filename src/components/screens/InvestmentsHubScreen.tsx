@@ -23,6 +23,8 @@ import { AssetItem, evaluateAssets } from '../../finance/assetEvaluation';
 import { EntryType } from '../modals/UniversalEntryModal';
 import { SidebarTabType } from '../navigation/AppSidebar';
 import { showAppAlert, showToast } from '../shared/GlobalDialogHost';
+import { InvestmentTypeReportTable } from '../investments/InvestmentTypeReportTable';
+import { InvestmentProposalCard } from '../investments/InvestmentProposalCard';
 
 type ClusterFilter = 'ALL' | 'SANCHAYPATRA' | 'BANK_DEPOSITS' | 'STOCKS' | 'PHYSICAL' | 'PROJECTS';
 
@@ -301,6 +303,18 @@ export const InvestmentsHubScreen: React.FC<InvestmentsHubScreenProps> = ({
           })}
         </View>
       </GlassCard>
+
+      {/* Financial Investment Proposal Based on Live Cash in Hand & Financial Assets */}
+      <InvestmentProposalCard onOpenEntry={onOpenEntry} />
+
+      {/* Official Type-Wise Investment Report Table + PDF Download */}
+      <InvestmentTypeReportTable
+        assets={paperAssets}
+        initialType="FDR"
+        onQuickAddType={(t) =>
+          onOpenEntry(t === 'FDR' ? 'fdr' : t === 'DPS' ? 'dps' : 'sanchaypatra')
+        }
+      />
 
       {/* Filter Pills */}
       <View style={styles.filterPillsWrap}>

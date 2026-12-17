@@ -19,6 +19,8 @@ import {
 } from '../../services/transactionManager';
 import { UniversalEntryModal, EntryType } from '../modals/UniversalEntryModal';
 import { CategoryManager, FinancialCategory } from '../../services/categoryManager';
+import { QuickSmartEntryCard } from '../expenses/QuickSmartEntryCard';
+import { MonetaryIntelligencePanel } from '../intelligence/MonetaryIntelligencePanel';
 
 interface ExpensesScreenProps {
   onOpenCategorySetup?: () => void;
@@ -201,6 +203,13 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onOpenCategorySe
         )}
       </View>
 
+      {/* 1B. Ultra-Fast Smart Expense & Income Entry (Auto-Categorizes As You Type!) */}
+      <QuickSmartEntryCard
+        defaultKind="expense"
+        onSaved={() => setExpenses(TransactionManager.getStoredExpenses())}
+        onOpenFullModal={(k) => openEntry(k)}
+      />
+
       {/* 2. Executive Outflow Summary Card */}
       <View style={styles.summaryCard}>
         <View style={styles.summaryTop}>
@@ -257,6 +266,11 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onOpenCategorySe
             </Text>
           </View>
         </View>
+      </View>
+
+      {/* 2B. Smart Category Trend Analysis, Burn Velocity & Monetary Intelligence */}
+      <View style={{ marginBottom: Spacing.md }}>
+        <MonetaryIntelligencePanel mode="trends_only" />
       </View>
 
       {/* 3. Search & Filter Bar */}

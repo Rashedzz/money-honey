@@ -126,14 +126,32 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const isDark = mode === 'dark';
       document.documentElement.setAttribute('data-mh-theme', mode);
       el.textContent = `
+        *, *::before, *::after {
+          box-sizing: border-box;
+        }
         html, body, #root {
           background-color: ${isDark ? '#090D16' : '#F8FAFC'} !important;
           color: ${isDark ? '#F8FAFC' : '#0F172A'};
           font-variant-numeric: tabular-nums;
           -webkit-font-smoothing: antialiased;
+          max-width: 100vw;
+          overflow-x: hidden;
         }
         input, textarea, select {
-          font-size: 16px;
+          font-size: 16px !important;
+          min-width: 0 !important;
+          max-width: 100%;
+        }
+        [role="dialog"], [aria-modal="true"] {
+          max-width: 100vw !important;
+          left: 0 !important;
+          right: 0 !important;
+          overflow-x: hidden !important;
+        }
+        @media (max-width: 767px) {
+          input, textarea, select {
+            font-size: 16px !important;
+          }
         }
         ${
           isDark

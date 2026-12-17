@@ -37,6 +37,7 @@ import { UniversalEntryModal, EntryType } from '../../src/components/modals/Univ
 import { DynamicMoneyTree } from '../../src/components/visuals/DynamicMoneyTree';
 import { UndoToastBar } from '../../src/components/shared/UndoToastBar';
 import { AppLockScreen } from '../../src/components/shared/AppLockScreen';
+import { QuickSmartEntryCard } from '../../src/components/expenses/QuickSmartEntryCard';
 import { useAppTheme } from '../../src/theme/ThemeContext';
 
 // Auth System & Stock Market Modules
@@ -501,51 +502,63 @@ export default function MasterDashboardScreen() {
         {/* 2. Main Content Container (Sky Blue Background) */}
         <View style={styles.mainContent}>
           {/* Top Utility Header */}
-          <View style={[styles.topUtilityBar, !isDesktop && { paddingHorizontal: 12, paddingVertical: 10 }]}>
-            <View style={[styles.headerTitleRow, { flex: 1, minWidth: 180 }]}>
+          <View style={[styles.topUtilityBar, !isDesktop && { paddingHorizontal: 14, paddingVertical: 11, gap: 8 }]}>
+            <View style={[styles.headerTitleRow, { flex: 1, minWidth: 0 }]}>
               {!isDesktop && (
                 <TouchableOpacity
                   style={styles.mobileMenuBtn}
                   onPress={() => setMobileDrawerOpen(true)}
                 >
-                  <Ionicons name="menu" size={22} color={Colors.textPrimary} />
+                  <Ionicons name="menu" size={23} color={Colors.textPrimary} />
                 </TouchableOpacity>
               )}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
                 {!isDesktop && <DynamicMoneyTree size={34} />}
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.pageTitle, !isDesktop && { fontSize: 16.5 }]} numberOfLines={1}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[styles.pageTitle, !isDesktop && { fontSize: 18 }]} numberOfLines={1}>
                     {pageTitles[activeTab]}
                   </Text>
                   <Text style={styles.pageSubtitle} numberOfLines={1}>
-                    {isOnline ? '🌐 Online • Multi-User Vault' : '🟢 Offline • Local Storage Active'}
+                    {isOnline ? '🌐 Online • Multi-User Vault' : '🟢 Offline • Local Vault Active'}
                   </Text>
                 </View>
               </View>
             </View>
 
-            <View style={styles.topActions}>
+            <View style={[styles.topActions, !isDesktop && { width: '100%', justifyContent: 'space-between' }]}>
               {/* User Account / Profile Pill */}
               <TouchableOpacity
-                style={[styles.authHeaderBtn, !isDesktop && { paddingHorizontal: 8, paddingVertical: 5 }]}
+                style={[styles.authHeaderBtn, !isDesktop && { paddingHorizontal: 10, paddingVertical: 7 }]}
                 onPress={openAuthModal}
                 activeOpacity={0.8}
               >
                 {user?.photoUri ? (
                   <Image
                     source={{ uri: user.photoUri }}
-                    style={{ width: 22, height: 22, borderRadius: 11, marginRight: !isDesktop ? 0 : 6 }}
+                    style={{ width: 22, height: 22, borderRadius: 11, marginRight: 6 }}
                   />
                 ) : (
-                  <Ionicons name="person-circle-outline" size={18} color="#334155" />
+                  <Ionicons name="person-circle-outline" size={18} color="#1E293B" />
                 )}
                 <Text style={styles.authHeaderBtnText}>
                   {user ? `@${user.id}` : 'Sign In'}
                 </Text>
+                {user && !isDesktop && (
+                  <View
+                    style={[
+                      styles.syncDot,
+                      {
+                        marginLeft: 4,
+                        backgroundColor:
+                          syncStatus === 'synced' ? '#16A34A' : syncStatus === 'syncing' ? '#F59E0B' : '#94A3B8',
+                      },
+                    ]}
+                  />
+                )}
               </TouchableOpacity>
 
-              {/* Cloud Sync Status Indicator */}
-              {user && (
+              {/* Cloud Sync Status Indicator (Desktop) */}
+              {user && isDesktop && (
                 <TouchableOpacity
                   style={styles.syncStatusPill}
                   onPress={syncNow}
@@ -557,89 +570,89 @@ export default function MasterDashboardScreen() {
                       { backgroundColor: syncStatus === 'synced' ? '#16A34A' : syncStatus === 'syncing' ? '#F59E0B' : '#94A3B8' },
                     ]}
                   />
-                  {isDesktop && (
-                    <Text style={styles.syncStatusText}>
-                      {isSyncing ? 'Syncing...' : lastSyncedAt ? 'Cloud Synced' : 'Sync'}
-                    </Text>
-                  )}
+                  <Text style={styles.syncStatusText}>
+                    {isSyncing ? 'Syncing...' : lastSyncedAt ? 'Cloud Synced' : 'Sync'}
+                  </Text>
                 </TouchableOpacity>
               )}
 
-              {/* Light / Dark Executive Theme Toggle */}
-              <TouchableOpacity
-                style={styles.utilityOutlineBtn}
-                onPress={toggleTheme}
-                activeOpacity={0.8}
-              >
-                <Ionicons name={isDark ? 'sunny-outline' : 'moon-outline'} size={15} color="#0F172A" />
-                {isDesktop && <Text style={styles.utilityOutlineBtnText}>{isDark ? 'Light' : 'Dark'}</Text>}
-              </TouchableOpacity>
-
-              {/* 1-Tap App Lock Button (when PIN Lock enabled) */}
-              {appLockEnabled && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {/* Light / Dark Executive Theme Toggle */}
                 <TouchableOpacity
                   style={styles.utilityOutlineBtn}
-                  onPress={lockAppNow}
+                  onPress={toggleTheme}
                   activeOpacity={0.8}
                 >
-                  <Ionicons name="lock-closed-outline" size={15} color="#0F172A" />
-                  {isDesktop && <Text style={styles.utilityOutlineBtnText}>Lock</Text>}
+                  <Ionicons name={isDark ? 'sunny-outline' : 'moon-outline'} size={16} color="#0F172A" />
+                  {isDesktop && <Text style={styles.utilityOutlineBtnText}>{isDark ? 'Light' : 'Dark'}</Text>}
                 </TouchableOpacity>
-              )}
 
-              {/* Easy 1-Tap QR Code & Share App Button (Visible on Both Mobile & Laptop) */}
-              <TouchableOpacity
-                style={styles.utilityOutlineBtn}
-                onPress={() => setQrModalVisible(true)}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="qr-code-outline" size={15} color="#0F172A" />
-                <Text style={styles.utilityOutlineBtnText}>{isDesktop ? 'QR / Share App' : 'QR'}</Text>
-              </TouchableOpacity>
-
-              {/* Voice Data Input Button */}
-              <TouchableOpacity
-                style={styles.utilityOutlineBtn}
-                onPress={() => setVoiceModalVisible(true)}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="mic-outline" size={15} color="#475569" />
-                {isDesktop && <Text style={styles.utilityOutlineBtnText}>Voice</Text>}
-              </TouchableOpacity>
-
-              {/* Notification Center Alerts Bell */}
-              <TouchableOpacity
-                style={[
-                  styles.utilityOutlineBtn,
-                  pendingNotifCount > 0 && { backgroundColor: '#FFFBEB', borderColor: '#F59E0B' },
-                ]}
-                onPress={() => {
-                  setNotificationModalVisible(true);
-                }}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name={pendingNotifCount > 0 ? 'notifications' : 'notifications-outline'}
-                  size={15}
-                  color={pendingNotifCount > 0 ? '#D97706' : '#475569'}
-                />
-                {isDesktop && <Text style={styles.utilityOutlineBtnText}>Alerts</Text>}
-                {pendingNotifCount > 0 && (
-                  <View style={[styles.notifBadge, { backgroundColor: '#DC2626' }]}>
-                    <Text style={styles.notifBadgeText}>{pendingNotifCount}</Text>
-                  </View>
+                {/* 1-Tap App Lock Button (when PIN Lock enabled) */}
+                {appLockEnabled && (
+                  <TouchableOpacity
+                    style={styles.utilityOutlineBtn}
+                    onPress={lockAppNow}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons name="lock-closed-outline" size={16} color="#0F172A" />
+                    {isDesktop && <Text style={styles.utilityOutlineBtnText}>Lock</Text>}
+                  </TouchableOpacity>
                 )}
-              </TouchableOpacity>
 
-              {/* Primary Action Button: Executive Deep Slate/Navy */}
-              <TouchableOpacity
-                style={styles.primaryExecutiveBtn}
-                onPress={() => openModal('expense')}
-                activeOpacity={0.85}
-              >
-                <Ionicons name="add" size={17} color="#FFFFFF" />
-                <Text style={styles.primaryExecutiveBtnText}>{isDesktop ? '+ Quick Add' : '+ Add'}</Text>
-              </TouchableOpacity>
+                {/* Easy 1-Tap QR Code & Share App Button */}
+                <TouchableOpacity
+                  style={styles.utilityOutlineBtn}
+                  onPress={() => setQrModalVisible(true)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="qr-code-outline" size={16} color="#0F172A" />
+                  {isDesktop && <Text style={styles.utilityOutlineBtnText}>QR / Share App</Text>}
+                </TouchableOpacity>
+
+                {/* Voice Data Input Button */}
+                <TouchableOpacity
+                  style={styles.utilityOutlineBtn}
+                  onPress={() => setVoiceModalVisible(true)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="mic-outline" size={16} color="#0F172A" />
+                  {isDesktop && <Text style={styles.utilityOutlineBtnText}>Voice</Text>}
+                </TouchableOpacity>
+
+                {/* Notification Center Alerts Bell */}
+                <TouchableOpacity
+                  style={[
+                    styles.utilityOutlineBtn,
+                    pendingNotifCount > 0 && { backgroundColor: '#FFFBEB', borderColor: '#F59E0B' },
+                  ]}
+                  onPress={() => {
+                    setNotificationModalVisible(true);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name={pendingNotifCount > 0 ? 'notifications' : 'notifications-outline'}
+                    size={16}
+                    color={pendingNotifCount > 0 ? '#D97706' : '#0F172A'}
+                  />
+                  {isDesktop && <Text style={styles.utilityOutlineBtnText}>Alerts</Text>}
+                  {pendingNotifCount > 0 && (
+                    <View style={[styles.notifBadge, { backgroundColor: '#DC2626' }]}>
+                      <Text style={styles.notifBadgeText}>{pendingNotifCount}</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                {/* Primary Action Button: Executive Deep Slate/Navy */}
+                <TouchableOpacity
+                  style={styles.primaryExecutiveBtn}
+                  onPress={() => openModal('expense')}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="add" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryExecutiveBtnText}>{isDesktop ? '+ Quick Add' : '+ Add'}</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
 
@@ -887,6 +900,9 @@ export default function MasterDashboardScreen() {
                   </Text>
                 </TouchableOpacity>
               </View>
+
+              {/* 2B. Effortless 1-Tap Quick Expense & Income Smart Entry */}
+              <QuickSmartEntryCard onOpenFullModal={(k) => openModal(k)} />
 
               {/* 3. All Financial Investments At A Glance & Profit Deposit Schedule */}
               <View style={styles.fullWidthBox}>
@@ -1471,14 +1487,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
   },
   pageTitle: {
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: '800',
     color: '#0F172A',
     letterSpacing: -0.3,
   },
   pageSubtitle: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: 13,
+    color: '#475569',
     fontWeight: '600',
     marginTop: 1,
   },
@@ -1493,53 +1509,58 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 8,
+    minHeight: 38,
     borderRadius: Radius.full,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
   },
   authHeaderBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#1E293B',
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F172A',
   },
   syncStatusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 8,
+    minHeight: 38,
     borderRadius: Radius.full,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
   },
   syncDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   syncStatusText: {
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#475569',
+    color: '#334155',
   },
   utilityOutlineBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    minHeight: 38,
+    minWidth: 38,
     borderRadius: Radius.full,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
   },
   utilityOutlineBtnText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
-    color: '#334155',
+    color: '#1E293B',
   },
   notifBadge: {
     backgroundColor: '#0F172A',
@@ -1552,7 +1573,7 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
   notifBadgeText: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '900',
     color: '#FFFFFF',
   },
@@ -1561,17 +1582,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: '#0F172A',
-    paddingHorizontal: 15,
-    paddingVertical: 7.5,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    minHeight: 38,
     borderRadius: Radius.full,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.14,
     shadowRadius: 3,
     elevation: 2,
   },
   primaryExecutiveBtnText: {
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: '800',
     color: '#FFFFFF',
     letterSpacing: 0.2,

@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, Radius } from '../../theme';
 import { DSAmountInput, DSDatePicker } from '../ui/DesignSystem';
+import { predictSmartCategory } from '../../finance/monetaryIntelligenceEngine';
 import { FormDraftManager } from '../../utils/formDrafts';
 import {
   TransactionManager,
@@ -131,7 +132,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
   onOpenVoiceInput,
 }) => {
   const { width } = useWindowDimensions();
-  const isMobile = width < 620;
+  const isMobile = width < 720;
 
   const [selectedType, setSelectedType] = useState<EntryType>(initialType);
   const [formError, setFormError] = useState<string>('');
@@ -165,6 +166,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
   const [savInterval, setSavInterval] = useState<'Monthly' | '3 Months' | 'At Maturity'>('At Maturity');
   const [savLinkedAccId, setSavLinkedAccId] = useState<string>('');
   const [savDeductNow, setSavDeductNow] = useState<boolean>(false);
+  const [savRemarks, setSavRemarks] = useState<string>('');
   const [dpsDepositDay, setDpsDepositDay] = useState('10');
   const [dpsAlreadyDeposited, setDpsAlreadyDeposited] = useState('');
 
@@ -449,6 +451,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
           monthlyReturn: monthlyNet,
           sourceTaxAnnual: annualTax,
           closingDaysRemaining: calculateDaysLeftToDate(matDate),
+          remarks: savRemarks.trim() || undefined,
         };
         PaperAssetsManager.addOrUpdateAsset(newFdr, {
           deductFromAccountId: savDeductNow ? savLinkedAccId : undefined,
@@ -487,6 +490,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
           totalDepositedSoFar: initialDeposited,
           closingDaysRemaining: calculateDaysLeftToDate(matDate),
           installmentsPaid: Math.max(1, Math.round(initialDeposited / parsedAmount)),
+          remarks: savRemarks.trim() || undefined,
         };
         PaperAssetsManager.addOrUpdateAsset(newDps, {
           deductFromAccountId: savDeductNow ? savLinkedAccId : undefined,
@@ -523,6 +527,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
           sourceTaxDeductedPerInterval: Math.round(taxInterval),
           totalTaxDeductedAnnual: annualTax,
           closingDaysRemaining: calculateDaysLeftToDate(matDate),
+          remarks: savRemarks.trim() || undefined,
         };
         PaperAssetsManager.addOrUpdateAsset(newSp, {
           deductFromAccountId: savDeductNow ? savLinkedAccId : undefined,
@@ -1277,6 +1282,15 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                   </View>
                 </View>
 
+                <Text style={styles.label}>REMARKS / AUTO-RENEW OR NOMINEE NOTE (OPTIONAL)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Auto-renew principal, Nominee: Spouse, Joint A/C"
+                  placeholderTextColor="#94A3B8"
+                  value={savRemarks}
+                  onChangeText={setSavRemarks}
+                />
+
                 {/* Balance Deduction Toggle */}
                 <TouchableOpacity
                   style={[
@@ -1418,7 +1432,13 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                   placeholder="e.g. Monthly Salary, House Rent, Business Profit"
                   placeholderTextColor={Colors.textMuted}
                   value={title}
-                  onChangeText={setTitle}
+                  onChangeText={(txt) => {
+                    setTitle(txt);
+                    if (txt.trim().length >= 3) {
+                      const pred = predictSmartCategory(txt, 'income');
+                      if (pred.confidence !== 'Default') setCategory(pred.categoryName);
+                    }
+                  }}
                 />
                 {recentTitles.length > 0 && (
                   <View style={styles.sectorChips}>
@@ -1605,7 +1625,13 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                   placeholder="e.g. Bazar / Groceries, Electricity Bill, School Fees"
                   placeholderTextColor={Colors.textMuted}
                   value={title}
-                  onChangeText={setTitle}
+                  onChangeText={(txt) => {
+                    setTitle(txt);
+                    if (txt.trim().length >= 3) {
+                      const pred = predictSmartCategory(txt, 'expense');
+                      if (pred.confidence !== 'Default') setCategory(pred.categoryName);
+                    }
+                  }}
                 />
                 {recentTitles.length > 0 && (
                   <View style={styles.sectorChips}>
@@ -2447,14 +2473,20 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
+    width: '100%',
+    maxWidth: '100%',
     backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.md,
+    overflow: 'hidden',
   },
   overlayBottomSheet: {
     justifyContent: 'flex-end',
+    alignItems: 'stretch',
     padding: 0,
+    width: '100%',
+    maxWidth: '100%',
   },
   sheetHandle: {
     width: 44,
@@ -2465,13 +2497,14 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   modalCard: {
-    width: '96%',
+    width: '100%',
     maxWidth: 680,
+    minWidth: 0,
     maxHeight: '92%',
     backgroundColor: '#FFFFFF',
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 14,
@@ -2486,7 +2519,10 @@ const styles = StyleSheet.create({
   },
   modalCardMobile: {
     width: '100%',
-    maxHeight: '92%',
+    maxWidth: '100%',
+    alignSelf: 'stretch',
+    marginHorizontal: 0,
+    maxHeight: '93%',
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 16,
@@ -2553,6 +2589,8 @@ const styles = StyleSheet.create({
   formScroll: {
     flex: 1,
     width: '100%',
+    minWidth: 0,
+    maxWidth: '100%',
   },
   header: {
     flexDirection: 'row',
@@ -2728,17 +2766,20 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   label: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
-    color: '#334155',
+    color: '#1E293B',
     marginTop: 12,
     marginBottom: 6,
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   input: {
+    width: '100%',
+    minWidth: 0,
+    maxWidth: '100%',
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderColor: '#94A3B8',
     borderRadius: Radius.md,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -2750,13 +2791,18 @@ const styles = StyleSheet.create({
   twoCol: {
     flexDirection: 'row',
     gap: 12,
+    width: '100%',
+    minWidth: 0,
   },
   oneCol: {
     flexDirection: 'column',
-    gap: 2,
+    gap: 4,
+    width: '100%',
+    minWidth: 0,
   },
   col: {
     flex: 1,
+    minWidth: 0,
   },
   accountPillsContainer: {
     flexDirection: 'row',

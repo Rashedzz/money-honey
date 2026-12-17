@@ -23,6 +23,7 @@ export interface SanchaypatraAsset {
   sourceTaxDeductedPerInterval: number;
   totalTaxDeductedAnnual: number;
   closingDaysRemaining: number;
+  remarks?: string;
 }
 
 export interface FDRAsset {
@@ -43,6 +44,7 @@ export interface FDRAsset {
   monthlyReturn: number;
   sourceTaxAnnual: number;
   closingDaysRemaining: number;
+  remarks?: string;
 }
 
 export interface DPSAsset {
@@ -62,6 +64,7 @@ export interface DPSAsset {
   totalDepositedSoFar: number;
   closingDaysRemaining: number;
   installmentsPaid?: number;
+  remarks?: string;
 }
 
 export type PaperAssetUnion = SanchaypatraAsset | FDRAsset | DPSAsset;
@@ -299,6 +302,38 @@ export function calculateDaysLeftToDate(targetDateStr: string): number {
     return Math.max(0, Math.ceil(diff / (1000 * 3600 * 24)));
   } catch (e) {
     return 365;
+  }
+}
+
+export function computeRemainingMonths(maturityDateStr: string): {
+  monthsText: string;
+  numericMonths: number;
+  daysLeft: number;
+  isMatured: boolean;
+} {
+  try {
+    if (!maturityDateStr) {
+      return { monthsText: '12.0 Months', numericMonths: 12, daysLeft: 365, isMatured: false };
+    }
+    const target = new Date(maturityDateStr);
+    if (isNaN(target.getTime())) {
+      return { monthsText: '12.0 Months', numericMonths: 12, daysLeft: 365, isMatured: false };
+    }
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    target.setHours(0, 0, 0, 0);
+    const diffDays = Math.ceil((target.getTime() - now.getTime()) / (1000 * 3600 * 24));
+    if (diffDays <= 0) {
+      return { monthsText: 'Matured', numericMonths: 0, daysLeft: 0, isMatured: true };
+    }
+    const numericMonths = Math.round((diffDays / 30.4375) * 10) / 10;
+    const monthsText =
+      diffDays < 30
+        ? `${diffDays} Days`
+        : `${numericMonths.toFixed(1)} Months`;
+    return { monthsText, numericMonths, daysLeft: diffDays, isMatured: false };
+  } catch (e) {
+    return { monthsText: '12.0 Months', numericMonths: 12, daysLeft: 365, isMatured: false };
   }
 }
 

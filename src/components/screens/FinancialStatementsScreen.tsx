@@ -30,9 +30,12 @@ import {
 } from '../../services/financialStatementsEngine';
 import { ReportExportService } from '../../services/reportExportService';
 import { subscribeToBalanceUpdates } from '../../services/transactionManager';
+import { PaperAssetsManager } from '../../services/paperAssetsManager';
+import { InvestmentTypeReportTable } from '../investments/InvestmentTypeReportTable';
 import { useAuth } from '../../auth/AuthContext';
 
 type ReportTab =
+  | 'investment_register'
   | 'balance_sheet'
   | 'cash_flow'
   | 'income_statement'
@@ -257,6 +260,7 @@ Money-Honey Private Wealth Management (IFRS / GAAP Audited)`;
       <View style={styles.tabsContainer}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabsScroll}>
           {[
+            { id: 'investment_register', label: 'FDR / DPS / Sanchaypatra Report (PDF)', icon: 'layers-outline' },
             { id: 'balance_sheet', label: 'Balance Sheet', icon: 'scale-outline' },
             { id: 'cash_flow', label: 'Cash Flow Statement', icon: 'water-outline' },
             { id: 'income_statement', label: 'Income Ledger (P&L)', icon: 'trending-up-outline' },
@@ -288,6 +292,14 @@ Money-Honey Private Wealth Management (IFRS / GAAP Audited)`;
       </View>
 
       {/* 3. Render Selected Statement View */}
+
+      {/* VIEW 0: TYPE-WISE INVESTMENT REPORT TABLE (FDR / DPS / SANCHAYPATRA + PDF) */}
+      {activeTab === 'investment_register' && (
+        <InvestmentTypeReportTable
+          assets={PaperAssetsManager.getStoredPaperAssets()}
+          initialType="FDR"
+        />
+      )}
 
       {/* VIEW A: BALANCE SHEET */}
       {activeTab === 'balance_sheet' && (

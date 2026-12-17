@@ -7,9 +7,10 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Typography, Spacing, Radius } from '../../theme';
+import { Colors, Spacing, Radius } from '../../theme';
 import { AssetItem } from '../../finance/assetEvaluation';
 import { FormDraftManager } from '../../utils/formDrafts';
 
@@ -36,6 +37,9 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   onClose,
   onSave,
 }) => {
+  const { width } = useWindowDimensions();
+  const isMobile = width < 720;
+
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Real Estate');
   const [customCategory, setCustomCategory] = useState('');
@@ -45,7 +49,6 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   const [monthlyIncome, setMonthlyIncome] = useState('');
   const [appreciationRate, setAppreciationRate] = useState('12');
 
-  // Restore draft
   useEffect(() => {
     if (visible) {
       const draft = FormDraftManager.loadDraft('physical_asset_form', {
@@ -69,7 +72,6 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
     }
   }, [visible]);
 
-  // Auto-save draft
   useEffect(() => {
     if (visible && (name || currentValuation || monthlyIncome)) {
       FormDraftManager.saveDraft('physical_asset_form', {
@@ -124,88 +126,90 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
     onClose();
   };
 
+  const rowStyle = isMobile ? styles.oneCol : styles.row;
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.modalContent}>
+    <Modal visible={visible} transparent animationType={isMobile ? 'slide' : 'fade'} onRequestClose={onClose}>
+      <View style={[styles.overlay, isMobile && styles.overlayMobile]}>
+        <View style={[styles.modalContent, isMobile && styles.modalContentMobile]}>
+          {isMobile && <View style={styles.sheetHandle} />}
           {/* Header */}
           <View style={styles.header}>
-            <Text style={styles.title}>Add Physical / Tangible Asset</Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.title}>Add Physical / Tangible Asset</Text>
+              <Text style={styles.subtitle}>Record land, flat, gold, vehicle or commercial property</Text>
+            </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={20} color="#FFF" />
+              <Ionicons name="close" size={20} color="#0F172A" />
             </TouchableOpacity>
           </View>
 
           <ScrollView
-            style={[styles.formScroll, { flex: 1 }]}
-            contentContainerStyle={{ paddingBottom: 40 }}
+            style={styles.formScroll}
+            contentContainerStyle={{ paddingBottom: 24 }}
             showsVerticalScrollIndicator={true}
+            keyboardShouldPersistTaps="handled"
           >
             {/* Asset Name */}
             <Text style={styles.label}>ASSET NAME & DESCRIPTION *</Text>
             <TextInput
               style={styles.input}
               placeholder="e.g. Purbachal 5-Katha Land Plot"
-              placeholderTextColor={Colors.textMuted}
+              placeholderTextColor="#94A3B8"
               value={name}
               onChangeText={setName}
             />
 
             {/* Category Selector */}
             <Text style={styles.label}>ASSET CATEGORY</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipsRow}>
-              {DEFAULT_CATEGORIES.map((cat) => (
-                <TouchableOpacity
-                  key={cat}
-                  onPress={() => {
-                    setCategory(cat);
-                    setCustomCategory('');
-                  }}
-                  style={[
-                    styles.chip,
-                    category === cat && !customCategory && styles.chipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.chipText,
-                      category === cat && !customCategory && styles.chipTextActive,
-                    ]}
+            <View style={styles.chipsWrap}>
+              {DEFAULT_CATEGORIES.map((cat) => {
+                const active = category === cat && !customCategory;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    onPress={() => {
+                      setCategory(cat);
+                      setCustomCategory('');
+                    }}
+                    style={[styles.chip, active && styles.chipActive]}
                   >
-                    {cat}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
             {/* Custom Category Input */}
             <TextInput
               style={[styles.input, { marginTop: 8 }]}
-              placeholder="Or type custom category (e.g. Luxury Watches)"
-              placeholderTextColor={Colors.textMuted}
+              placeholder="Or type custom category (e.g. Commercial Shop)"
+              placeholderTextColor="#94A3B8"
               value={customCategory}
               onChangeText={setCustomCategory}
             />
 
             {/* Current Valuation & Monthly Income Row */}
-            <View style={styles.row}>
+            <View style={rowStyle}>
               <View style={styles.col}>
                 <Text style={styles.label}>CURRENT VALUATION (৳) *</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="e.g. 17500000"
-                  placeholderTextColor={Colors.textMuted}
+                  placeholderTextColor="#94A3B8"
                   keyboardType="numeric"
                   value={currentValuation}
                   onChangeText={setCurrentValuation}
                 />
               </View>
               <View style={styles.col}>
-                <Text style={styles.label}>MONTHLY INCOME (৳)</Text>
+                <Text style={styles.label}>MONTHLY RENTAL / INCOME (৳)</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="0 if Idle Asset"
-                  placeholderTextColor={Colors.textMuted}
+                  placeholderTextColor="#94A3B8"
                   keyboardType="numeric"
                   value={monthlyIncome}
                   onChangeText={setMonthlyIncome}
@@ -213,33 +217,33 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               </View>
             </View>
 
-            {/* UoM & Quantity (Optional for Land/Gold) */}
-            <Text style={styles.label}>QUANTITY & UNIT OF MEASURE (UoM - OPTIONAL)</Text>
-            <View style={styles.row}>
-              <View style={[styles.col, { flex: 1 }]}>
+            {/* UoM & Quantity */}
+            <Text style={styles.label}>QUANTITY & UNIT OF MEASURE (OPTIONAL)</Text>
+            <View style={rowStyle}>
+              <View style={styles.col}>
                 <TextInput
                   style={styles.input}
-                  placeholder="Qty (e.g. 5)"
-                  placeholderTextColor={Colors.textMuted}
+                  placeholder="Quantity (e.g. 5)"
+                  placeholderTextColor="#94A3B8"
                   keyboardType="numeric"
                   value={quantity}
                   onChangeText={setQuantity}
                 />
               </View>
-              <View style={[styles.col, { flex: 1.5 }]}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.uomRow}>
+              <View style={styles.col}>
+                <View style={styles.chipsWrap}>
                   {DEFAULT_UOMS.map((u) => (
                     <TouchableOpacity
                       key={u}
                       onPress={() => setUom(u)}
-                      style={[styles.uomBtn, uom === u && styles.uomBtnActive]}
+                      style={[styles.chip, uom === u && styles.chipActive]}
                     >
-                      <Text style={[styles.uomBtnText, uom === u && styles.uomBtnTextActive]}>
+                      <Text style={[styles.chipText, uom === u && styles.chipTextActive]}>
                         {u}
                       </Text>
                     </TouchableOpacity>
                   ))}
-                </ScrollView>
+                </View>
               </View>
             </View>
 
@@ -247,27 +251,32 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             <Text style={styles.label}>PROJECTED ANNUAL APPRECIATION (% YoY)</Text>
             <TextInput
               style={styles.input}
-              placeholder="e.g. 14.5"
-              placeholderTextColor={Colors.textMuted}
+              placeholder="e.g. 12.0"
+              placeholderTextColor="#94A3B8"
               keyboardType="numeric"
               value={appreciationRate}
               onChangeText={setAppreciationRate}
             />
 
             <View style={styles.hintBox}>
-              <Ionicons name="information-circle-outline" size={16} color={Colors.primary} />
+              <Ionicons name="information-circle-outline" size={18} color="#0F172A" />
               <Text style={styles.hintText}>
-                If monthly income is ৳0, this asset will automatically be audited and tracked as an
-                <Text style={{ color: Colors.accent, fontWeight: '700' }}> Idle Asset </Text>
-                with capital lock analysis.
+                If monthly income is ৳0, this asset is tracked as an{' '}
+                <Text style={{ color: '#D97706', fontWeight: '800' }}>Idle Capital Asset</Text>{' '}
+                so AI can recommend cash-flow monetization options.
               </Text>
             </View>
-
-            {/* Submit Button */}
-            <TouchableOpacity style={styles.submitBtn} onPress={handleSave}>
-              <Text style={styles.submitBtnText}>Save Asset to Portfolio</Text>
-            </TouchableOpacity>
           </ScrollView>
+
+          <View style={styles.footer}>
+            <TouchableOpacity style={styles.cancelBtn} onPress={onClose}>
+              <Text style={styles.cancelBtnText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.submitBtn} onPress={handleSave} activeOpacity={0.85}>
+              <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+              <Text style={styles.submitBtnText}>Save Asset</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
     </Modal>
@@ -277,140 +286,195 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
+    width: '100%',
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.md,
+  },
+  overlayMobile: {
     justifyContent: 'flex-end',
+    alignItems: 'stretch',
+    padding: 0,
+  },
+  sheetHandle: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 8,
   },
   modalContent: {
-    backgroundColor: '#0F1320',
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
-    padding: Spacing.lg,
-    height: '88%',
+    width: '100%',
+    maxWidth: 620,
     maxHeight: '90%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: Radius.xl,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 14,
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: '#CBD5E1',
+  },
+  modalContentMobile: {
+    maxWidth: '100%',
+    maxHeight: '93%',
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.md,
+    gap: 10,
+    paddingBottom: 12,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
   },
   title: {
-    ...Typography.displayM,
     fontSize: 18,
-    color: Colors.textPrimary,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  subtitle: {
+    fontSize: 13,
+    color: '#475569',
+    marginTop: 2,
   },
   closeBtn: {
-    padding: 6,
+    padding: 8,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#F1F5F9',
   },
   formScroll: {
-    marginBottom: Spacing.md,
+    flex: 1,
+    width: '100%',
+    minWidth: 0,
   },
   label: {
-    ...Typography.label,
-    fontSize: 9,
-    color: Colors.textMuted,
-    marginTop: Spacing.sm,
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#1E293B',
+    marginTop: 12,
     marginBottom: 6,
+    letterSpacing: 0.3,
   },
   input: {
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
+    width: '100%',
+    minWidth: 0,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#94A3B8',
     borderRadius: Radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: Colors.textPrimary,
-    fontSize: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
+    color: '#0F172A',
+    fontSize: 16,
+    fontWeight: '600',
   },
-  chipsRow: {
+  chipsWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
   },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    marginRight: 6,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
   },
   chipActive: {
-    backgroundColor: 'rgba(0, 229, 179, 0.15)',
-    borderWidth: 1,
-    borderColor: Colors.primary,
+    backgroundColor: '#0F172A',
+    borderColor: '#0F172A',
   },
   chipText: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    fontWeight: '600',
+    fontSize: 13.5,
+    color: '#334155',
+    fontWeight: '700',
   },
   chipTextActive: {
-    color: Colors.primary,
+    color: '#FFFFFF',
   },
   row: {
     flexDirection: 'row',
     gap: 12,
+    width: '100%',
+    minWidth: 0,
+  },
+  oneCol: {
+    flexDirection: 'column',
+    gap: 4,
+    width: '100%',
+    minWidth: 0,
   },
   col: {
     flex: 1,
-  },
-  uomRow: {
-    flexDirection: 'row',
-  },
-  uomBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 10,
-    borderRadius: Radius.md,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    marginRight: 4,
-  },
-  uomBtnActive: {
-    backgroundColor: 'rgba(0, 229, 179, 0.2)',
-    borderWidth: 1,
-    borderColor: Colors.primary,
-  },
-  uomBtnText: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-  },
-  uomBtnTextActive: {
-    color: Colors.primary,
-    fontWeight: '700',
+    minWidth: 0,
   },
   hintBox: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 8,
-    backgroundColor: 'rgba(0, 229, 179, 0.06)',
-    padding: 10,
+    backgroundColor: '#F8FAFC',
+    padding: 12,
     borderRadius: Radius.md,
-    marginTop: Spacing.md,
+    marginTop: 14,
     borderWidth: 1,
-    borderColor: 'rgba(0, 229, 179, 0.15)',
+    borderColor: '#CBD5E1',
   },
   hintText: {
     flex: 1,
-    fontSize: 11,
-    color: Colors.textSecondary,
-    lineHeight: 16,
+    fontSize: 13,
+    color: '#334155',
+    lineHeight: 19,
+  },
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  cancelBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: Radius.md,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  cancelBtnText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#334155',
   },
   submitBtn: {
-    backgroundColor: Colors.primary,
-    paddingVertical: 14,
-    borderRadius: Radius.md,
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: Spacing.lg,
-    marginBottom: Spacing.lg,
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#0F172A',
+    paddingVertical: 12,
+    minHeight: 48,
+    borderRadius: Radius.md,
   },
   submitBtnText: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: '800',
-    color: '#000',
+    color: '#FFFFFF',
   },
 });

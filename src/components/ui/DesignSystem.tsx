@@ -198,7 +198,7 @@ export const DSDatePicker: React.FC<{
   };
 
   return (
-    <View style={{ width: '100%' }}>
+    <View style={{ width: '100%', minWidth: 0, maxWidth: '100%' }}>
       {!!label && <Text style={styles.fieldLabel}>{label}</Text>}
       <TouchableOpacity style={styles.dateTrigger} onPress={openModal} activeOpacity={0.8}>
         <Ionicons name="calendar-outline" size={18} color="#0F172A" />
@@ -401,7 +401,7 @@ export const DSAmountInput: React.FC<{
   };
 
   return (
-    <View style={{ width: '100%' }}>
+    <View style={{ width: '100%', minWidth: 0, maxWidth: '100%' }}>
       {!!label && <Text style={styles.fieldLabel}>{label}</Text>}
 
       <View style={styles.amountInputWrap}>
@@ -558,9 +558,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   fieldLabel: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
-    color: '#334155',
+    color: '#1E293B',
     marginTop: 12,
     marginBottom: 6,
     letterSpacing: 0.3,
@@ -571,14 +571,18 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderColor: '#94A3B8',
     borderRadius: Radius.md,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     minHeight: 48,
+    width: '100%',
+    minWidth: 0,
+    maxWidth: '100%',
   },
   dateTriggerText: {
     flex: 1,
-    fontSize: 16,
+    minWidth: 0,
+    fontSize: 15.5,
     fontWeight: '700',
     color: '#0F172A',
   },
@@ -616,19 +620,21 @@ const styles = StyleSheet.create({
   },
   calOverlay: {
     flex: 1,
+    width: '100%',
     backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 16,
+    padding: 12,
   },
   calModal: {
     width: '100%',
     maxWidth: 360,
+    minWidth: 0,
     backgroundColor: '#FFFFFF',
     borderRadius: Radius.xl,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
   },
   calHeader: {
     flexDirection: 'row',
@@ -719,11 +725,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderColor: '#94A3B8',
     borderRadius: Radius.md,
-    paddingLeft: 14,
+    paddingLeft: 12,
     paddingRight: 6,
     minHeight: 50,
+    width: '100%',
+    minWidth: 0,
+    maxWidth: '100%',
   },
   takaPrefix: {
     fontSize: 18,
@@ -733,6 +742,8 @@ const styles = StyleSheet.create({
   },
   amountInput: {
     flex: 1,
+    minWidth: 0,
+    width: '100%',
     fontSize: 18,
     fontWeight: '800',
     color: '#0F172A',

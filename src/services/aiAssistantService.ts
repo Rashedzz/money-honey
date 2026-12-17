@@ -13,6 +13,11 @@ import {
   computeSuperIntelligenceSnapshot,
   answerFinancialQuery,
 } from '../finance/wealthSuperIntelligence';
+import {
+  computeMonetaryTrendIntelligence,
+  buildPassiveAndBusinessMasterplan,
+} from '../finance/monetaryIntelligenceEngine';
+import { generateFinancialInvestmentProposal } from '../finance/investmentProposalEngine';
 
 export type AiProviderMode = 'local_brain' | 'cloudflare_worker' | 'gemini_direct' | 'openai_direct';
 export type AiPrivacyMode = 'summaries_only' | 'full_context';
@@ -487,18 +492,39 @@ function buildGroundedContextPrompt(privacyMode: AiPrivacyMode): {
     `This Month Expense: ৳${snap.monthlyExpense.toLocaleString('en-IN')}`,
   ];
 
+  const trends = computeMonetaryTrendIntelligence();
+  const proposal = generateFinancialInvestmentProposal({ strategyMode: 'balanced_wealth', emergencyMonths: 6 });
+  const masterplan = buildPassiveAndBusinessMasterplan(100000);
+
   const paperTotal = snap.sanchaypatraTotal + snap.fdrTotal + snap.dpsTotal;
   const baseSummary = {
     currency: 'BDT (৳)',
     netWorth: snap.netWorth,
     totalAssets: snap.totalAssets,
     totalLoans: snap.totalLiabilities,
+    cashInHand: proposal.cashInHand,
+    bankLiquidBalances: proposal.bankLiquidTotal,
     liquidCashAndBanks: snap.liquidCashAndBanks,
+    deployableCashAfter6MReserve: proposal.liveDeployableCapital,
+    remainingSanchaypatraSingleQuota: proposal.remainingNsdSingleQuota,
     sanchaypatraFdrDpsCapital: paperTotal,
     dseStocksValue: snap.stocksValue,
     physicalAssetsValue: snap.physicalAssetsValue,
     thisMonthRecordedIncome: snap.monthlyIncome,
     thisMonthRecordedExpense: snap.monthlyExpense,
+    lastMonthExpense: trends.lastMonthExpense,
+    expenseMomChangePct: trends.expenseMomPct,
+    dailyBurnRate: trends.dailyBurnRate,
+    savingsRatePct: trends.savingsRatePct,
+    passiveBillCoveragePct: trends.passiveFreedomCoveragePct,
+    topExpenseCategories: trends.categoryTrends.slice(0, 4).map((c) => ({
+      category: c.categoryName,
+      thisMonth: c.thisMonthAmount,
+      lastMonth: c.lastMonthAmount,
+      momPct: c.momChangePct,
+      status: c.trendStatus,
+    })),
+    entrepreneurSafeSplit: masterplan.entrepreneurSafeSplit,
     monthlyBudgetLimit: totalBudget,
     monthlyPassiveIncome: snap.monthlyPassiveIncome,
     emergencyRunwayMonths: snap.emergencyRunwayMonths,
@@ -652,8 +678,80 @@ export async function askMoneyHoneyAiCopilot(userQuery: string): Promise<AiCopil
     } catch (e) {}
   }
 
-  // Built-In Local Super-Intelligence Brain (100% Private, Zero-Latency, Bangla + English)
+  // Built-In Local Super-Intelligence Brain (100% Private, Zero-Latency, Deep Monetary & Businessman Intelligence)
   const snap = computeSuperIntelligenceSnapshot();
+  const qLower = userQuery.toLowerCase();
+
+  if (/business|businessman|entrepreneur|sme|venture|startup|ব্যবসা|ব্যবসায়ী/.test(qLower)) {
+    const mp = buildPassiveAndBusinessMasterplan(100000);
+    const fitBiz = mp.businessBlueprints.filter((b) => b.fitForUser);
+    const bizList = (fitBiz.length > 0 ? fitBiz : mp.businessBlueprints.slice(0, 2))
+      .map(
+        (b, i) =>
+          `${i + 1}. ${b.title} — Setup ~৳${b.recommendedSetupAllocation.toLocaleString('en-IN')}, Est. Net +৳${b.expectedMonthlyNetProfit.toLocaleString('en-IN')}/mo (~${b.expectedAnnualRoiPct}% ROI, Break-even ~${b.breakEvenMonths}M)`
+      )
+      .join('\n');
+    return {
+      text:
+        `🏛️ PERSONALIZED BUSINESSMAN & PASSIVE WEALTH MASTERPLAN (GROUNDED IN YOUR DATA)\n\n` +
+        `• Current Passive Cash Flow: +৳${mp.currentMonthlyPassiveIncome.toLocaleString('en-IN')}/month\n` +
+        `• Live Deployable Capital (after 6M safety reserve): ৳${mp.deployableLiquidCash.toLocaleString('en-IN')}\n\n` +
+        `🛡️ THE 50 / 30 / 12 / 8 ENTREPRENEUR SAFETY SPLIT:\n` +
+        `• 50% Passive Anchor (৳${mp.entrepreneurSafeSplit.passiveSafetyAnchorBdt.toLocaleString('en-IN')}) → Keep in Monthly FDR / Sanchaypatra so +৳${mp.entrepreneurSafeSplit.monthlyPassiveSubsidyBdt.toLocaleString('en-IN')}/mo profit protects your family bills.\n` +
+        `• 30% Business Launch Capital (৳${mp.entrepreneurSafeSplit.businessCoreLaunchBdt.toLocaleString('en-IN')}) → Inventory / core revenue equipment.\n` +
+        `• 12% 6-Month Runway (৳${mp.entrepreneurSafeSplit.operatingRunwayBdt.toLocaleString('en-IN')}) + 8% Callable Buffer (৳${mp.entrepreneurSafeSplit.contingencyBufferBdt.toLocaleString('en-IN')}).\n\n` +
+        `🚀 TOP RECOMMENDED VENTURES FOR YOUR CAPITAL TIER:\n${bizList}\n\n` +
+        `Tip: Open the "💼 Passive & Businessman AI" tab above to simulate target monthly income goals from ৳50K to ৳5L/month!`,
+      providerLabel: 'Local Monetary & Entrepreneur Strategist (Live Grounded)',
+      citations,
+    };
+  }
+
+  if (/proposal|allocate|invest.*cash|cash in hand|where should i invest|প্রস্তাব|বিনিয়োগ/.test(qLower)) {
+    const prop = generateFinancialInvestmentProposal({
+      strategyMode: 'balanced_wealth',
+      emergencyMonths: 6,
+    });
+    const lines = prop.allocations
+      .map(
+        (a) =>
+          `• ${a.allocationPct}% (৳${a.allocatedAmount.toLocaleString('en-IN')}) → ${a.title} at ${a.institutionOrVehicle} (${a.expectedGrossRatePct}% p.a. • Est. +৳${a.estimatedNetMonthlyIncome.toLocaleString('en-IN')}/mo net)`
+      )
+      .join('\n');
+    return {
+      text:
+        `💡 LIVE FINANCIAL INVESTMENT PROPOSAL (FROM YOUR CASH & ASSETS)\n\n` +
+        `• Cash in Hand: ৳${prop.cashInHand.toLocaleString('en-IN')} | Banks: ৳${prop.bankLiquidTotal.toLocaleString('en-IN')}\n` +
+        `• 6-Month Safety Buffer Kept Liquid: ৳${prop.emergencyReserveHeld.toLocaleString('en-IN')}\n` +
+        `• Proposed Investment Budget: ৳${prop.totalAllocated.toLocaleString('en-IN')}\n\n` +
+        `RECOMMENDED ALLOCATION:\n${lines}\n\n` +
+        `📈 Impact: Adds +৳${prop.projectedNewMonthlyIncome.toLocaleString('en-IN')}/month (+৳${prop.projectedNewAnnualIncome.toLocaleString('en-IN')}/year) net passive income, lifting your living-expense passive coverage from ${prop.expenseCoverageBeforePct}% → ${prop.expenseCoverageAfterPct}%.`,
+      providerLabel: 'Local Investment Proposal Engine (Live Grounded)',
+      citations,
+    };
+  }
+
+  if (/trend|expense|spending|save more|burn|category|খরচের প্রবণতা/.test(qLower)) {
+    const tr = computeMonetaryTrendIntelligence();
+    const topCats = tr.categoryTrends
+      .slice(0, 4)
+      .map(
+        (c) =>
+          `• ${c.icon} ${c.categoryName}: ৳${c.thisMonthAmount.toLocaleString('en-IN')} (${c.lastMonthAmount > 0 ? `${c.momChangePct >= 0 ? '+' : ''}${c.momChangePct}% MoM` : `${c.shareOfTotalPct}% share`}) — ${c.smartSuggestion}`
+      )
+      .join('\n');
+    return {
+      text:
+        `📊 EXPENSE & INCOME TREND DIAGNOSTIC (${tr.currentMonthKey})\n\n` +
+        `• This Month Expense: ৳${tr.thisMonthExpense.toLocaleString('en-IN')} (${tr.lastMonthExpense > 0 ? `${tr.expenseMomPct >= 0 ? '+' : ''}${tr.expenseMomPct}% vs Last Month` : `3M Avg ৳${tr.threeMonthAvgExpense.toLocaleString('en-IN')}`})\n` +
+        `• Daily Burn Velocity: ৳${tr.dailyBurnRate.toLocaleString('en-IN')}/day (Projected Month-End: ৳${tr.projectedMonthEndExpense.toLocaleString('en-IN')})\n` +
+        `• Savings Rate: ${tr.savingsRatePct}% | Passive Bill Coverage: ${tr.passiveFreedomCoveragePct}% (+৳${tr.passiveIncomeMonthlyRunRate.toLocaleString('en-IN')}/mo)\n\n` +
+        `TOP CATEGORY INSIGHTS:\n${topCats || '• Record daily expenses using Quick Smart Entry to unlock category MoM comparisons.'}`,
+      providerLabel: 'Local Monetary Trend Analyzer (Live Grounded)',
+      citations,
+    };
+  }
+
   const isBangla = /[\u0980-\u09FF]/.test(userQuery);
   if (isBangla) {
     const paperTotal = snap.sanchaypatraTotal + snap.fdrTotal + snap.dpsTotal;

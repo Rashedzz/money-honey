@@ -171,6 +171,11 @@ export default function AccountsScreen() {
   };
 
   const handleOpenEdit = (acc: BankAccountItem) => {
+    if (editingAccount?.id === acc.id) {
+      resetForm();
+      return;
+    }
+    setShowAddForm(false);
     setEditingAccount(acc);
     setBankName(acc.bankName);
     setAccountName(acc.accountName);
@@ -183,7 +188,6 @@ export default function AccountsScreen() {
     setBankAppId(acc.bankAppId || '');
     // Do not prefill encrypted bank password unless user explicitly enters a replacement
     setBankAppPassword('');
-    setShowAddForm(true);
   };
 
   const handleDelete = (id: string) => {
@@ -366,14 +370,18 @@ export default function AccountsScreen() {
             <TouchableOpacity
               style={styles.addBtn}
               onPress={() => {
-                if (showAddForm) resetForm();
-                else setShowAddForm(true);
+                if (showAddForm && !editingAccount) {
+                  resetForm();
+                } else {
+                  resetForm();
+                  setShowAddForm(true);
+                }
               }}
               activeOpacity={0.85}
             >
-              <Ionicons name={showAddForm ? 'close' : 'add'} size={18} color="#FFFFFF" />
+              <Ionicons name={showAddForm && !editingAccount ? 'close' : 'add'} size={18} color="#FFFFFF" />
               <Text style={styles.addBtnText}>
-                {showAddForm ? 'Cancel' : '+ Add Bank Account'}
+                {showAddForm && !editingAccount ? 'Cancel' : '+ Add Bank Account'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -431,11 +439,11 @@ export default function AccountsScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Add / Edit Bank Account Form */}
-      {showAddForm && (
+      {/* Add New Bank Account Form (Top — strictly for + Add Bank Account; Edit opens inline inside the clicked card!) */}
+      {showAddForm && !editingAccount && (
         <GlassCard style={styles.formCard} padding={20} glowColor={Colors.primary}>
           <Text style={styles.formTitle}>
-            {editingAccount ? 'Edit Bank Account & Security Vault' : 'Add Bank Account, Wallet or Cash Reserve'}
+            Add Bank Account, Wallet or Cash Reserve
           </Text>
 
           <Text style={styles.inputLabel}>BANK OR INSTITUTION NAME *</Text>
@@ -652,17 +660,203 @@ export default function AccountsScreen() {
 
                   {/* Top Right Action Buttons (Edit & Delete) */}
                   <View style={styles.headerActions}>
-                    <TouchableOpacity style={styles.smallActionBtn} onPress={() => handleOpenEdit(acc)} activeOpacity={0.75}>
-                      <Ionicons name="pencil" size={13} color="#0284C7" />
-                      <Text style={[styles.smallActionText, { color: '#0284C7' }]}>Edit</Text>
+                    <TouchableOpacity
+                      style={[
+                        styles.smallActionBtn,
+                        editingAccount?.id === acc.id && {
+                          backgroundColor: '#0F172A',
+                          borderColor: '#0F172A',
+                        },
+                      ]}
+                      onPress={() => handleOpenEdit(acc)}
+                      activeOpacity={0.75}
+                    >
+                      <Ionicons
+                        name={editingAccount?.id === acc.id ? 'close' : 'pencil'}
+                        size={13}
+                        color={editingAccount?.id === acc.id ? '#FFFFFF' : '#0F172A'}
+                      />
+                      <Text
+                        style={[
+                          styles.smallActionText,
+                          { color: editingAccount?.id === acc.id ? '#FFFFFF' : '#0F172A' },
+                        ]}
+                      >
+                        {editingAccount?.id === acc.id ? 'Close Edit' : 'Edit'}
+                      </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity style={[styles.smallActionBtn, styles.deleteActionBtn]} onPress={() => handleDelete(acc.id)} activeOpacity={0.75}>
-                      <Ionicons name="trash-outline" size={13} color="#EF4444" />
-                      <Text style={[styles.smallActionText, { color: '#EF4444' }]}>Delete</Text>
+                      <Ionicons name="trash-outline" size={13} color="#DC2626" />
+                      <Text style={[styles.smallActionText, { color: '#DC2626' }]}>Delete</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
+
+                {/* INLINE IN-PLACE EDIT FORM (Appears right where user clicked Edit — zero scrolling to top!) */}
+                {editingAccount?.id === acc.id && (
+                  <View style={styles.inlineEditPanel}>
+                    <View style={styles.inlineEditHeader}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                        <Ionicons name="create-outline" size={18} color="#0F172A" />
+                        <Text style={styles.inlineEditTitle}>
+                          Editing {acc.bankName} — Update Fields Right Here
+                        </Text>
+                      </View>
+                      <TouchableOpacity onPress={resetForm} style={styles.inlineCancelPill}>
+                        <Text style={styles.inlineCancelPillText}>Cancel</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <Text style={styles.inputLabel}>BANK OR INSTITUTION NAME *</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. Sonali Bank PLC, BRAC Bank, City Bank, bKash"
+                      placeholderTextColor="#94A3B8"
+                      value={bankName}
+                      onChangeText={setBankName}
+                    />
+
+                    <View style={styles.formRow}>
+                      <View style={styles.formCol}>
+                        <Text style={styles.inputLabel}>ACCOUNT NAME / NICKNAME</Text>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="e.g. Salary A/C, Savings"
+                          placeholderTextColor="#94A3B8"
+                          value={accountName}
+                          onChangeText={setAccountName}
+                        />
+                      </View>
+                      <View style={styles.formCol}>
+                        <Text style={styles.inputLabel}>ACCOUNT NUMBER</Text>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="e.g. 1029384729"
+                          placeholderTextColor="#94A3B8"
+                          value={accountNumber}
+                          onChangeText={setAccountNumber}
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.formRow}>
+                      <View style={styles.formCol}>
+                        <Text style={styles.inputLabel}>ROUTING NUMBER (9 DIGITS)</Text>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="e.g. 200270000"
+                          placeholderTextColor="#94A3B8"
+                          keyboardType="numeric"
+                          maxLength={9}
+                          value={routingNumber}
+                          onChangeText={setRoutingNumber}
+                        />
+                      </View>
+                      <View style={styles.formCol}>
+                        <Text style={styles.inputLabel}>BRANCH NAME</Text>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="e.g. Motijheel Principal Branch"
+                          placeholderTextColor="#94A3B8"
+                          value={branch}
+                          onChangeText={setBranch}
+                        />
+                      </View>
+                      <View style={styles.formCol}>
+                        <Text style={styles.inputLabel}>BRANCH ADDRESS</Text>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="e.g. Dhaka"
+                          placeholderTextColor="#94A3B8"
+                          value={address}
+                          onChangeText={setAddress}
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.formRow}>
+                      <View style={styles.formCol}>
+                        <Text style={styles.inputLabel}>ACCOUNT TYPE</Text>
+                        <View style={styles.typeSelectorRow}>
+                          {(['Savings', 'Salary', 'Current', 'MFS Wallet', 'Physical Cash'] as const).map((t) => (
+                            <TouchableOpacity
+                              key={t}
+                              style={[styles.typeOption, accountType === t && styles.typeOptionActive]}
+                              onPress={() => setAccountType(t)}
+                            >
+                              <Text style={[styles.typeOptionText, accountType === t && styles.typeOptionTextActive]}>
+                                {t}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </View>
+                      <View style={styles.formCol}>
+                        <Text style={styles.inputLabel}>CURRENT BALANCE (৳) *</Text>
+                        <TextInput
+                          style={styles.input}
+                          placeholder="e.g. 250000"
+                          placeholderTextColor="#94A3B8"
+                          keyboardType="numeric"
+                          value={initialBalance}
+                          onChangeText={setInitialBalance}
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.securityBox}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                        <Ionicons name="shield-checkmark" size={16} color="#16A34A" />
+                        <Text style={styles.securityBoxTitle}>
+                          UPDATE BANK APP CREDENTIALS (OPTIONAL — ENCRYPTED)
+                        </Text>
+                      </View>
+                      <View style={styles.formRow}>
+                        <View style={styles.formCol}>
+                          <Text style={styles.inputLabel}>BANK APP USER ID</Text>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="App Login ID"
+                            placeholderTextColor="#94A3B8"
+                            autoCapitalize="none"
+                            value={bankAppId}
+                            onChangeText={setBankAppId}
+                          />
+                        </View>
+                        <View style={styles.formCol}>
+                          <Text style={styles.inputLabel}>NEW PASSWORD / MPIN (LEAVE BLANK TO KEEP)</Text>
+                          <TextInput
+                            style={styles.input}
+                            placeholder="Leave blank to keep existing"
+                            placeholderTextColor="#94A3B8"
+                            secureTextEntry
+                            value={bankAppPassword}
+                            onChangeText={setBankAppPassword}
+                          />
+                        </View>
+                      </View>
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+                      <TouchableOpacity
+                        style={styles.inlineSecondaryCancelBtn}
+                        onPress={resetForm}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={styles.inlineSecondaryCancelText}>Cancel</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.submitBtn, { flex: 1, marginTop: 0 }]}
+                        onPress={handleSaveAccount}
+                        activeOpacity={0.85}
+                      >
+                        <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                        <Text style={styles.submitBtnText}>Save Account Changes</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
 
                 {/* 2. Card Bottom: Dedicated Balance Container (Below the bank info) */}
                 <View style={styles.balanceContainer}>
@@ -973,32 +1167,90 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
-    color: '#475569',
-    marginTop: Spacing.xs,
+    color: '#1E293B',
+    marginTop: 10,
     marginBottom: 5,
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
   },
   input: {
+    width: '100%',
+    minWidth: 0,
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
+    borderColor: '#94A3B8',
     borderRadius: Radius.md,
     paddingHorizontal: 14,
     paddingVertical: 12,
     minHeight: 48,
     color: '#0F172A',
     fontSize: 16,
+    fontWeight: '600',
   },
   formRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
+    width: '100%',
+    minWidth: 0,
   },
   formCol: {
     flex: 1,
-    minWidth: 210,
+    minWidth: 185,
+  },
+  inlineEditPanel: {
+    marginTop: 14,
+    marginBottom: 4,
+    padding: 16,
+    backgroundColor: '#F8FAFC',
+    borderRadius: Radius.lg,
+    borderWidth: 1.5,
+    borderColor: '#0F172A',
+  },
+  inlineEditHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 10,
+    marginBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#CBD5E1',
+  },
+  inlineEditTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#0F172A',
+    flex: 1,
+  },
+  inlineCancelPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: Radius.full,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  inlineCancelPillText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  inlineSecondaryCancelBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 13,
+    borderRadius: Radius.md,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  inlineSecondaryCancelText: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#334155',
   },
   typeSelectorRow: {
     flexDirection: 'row',

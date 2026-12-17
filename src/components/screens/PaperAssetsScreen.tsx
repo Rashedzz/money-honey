@@ -31,6 +31,8 @@ import {
 } from '../../services/paperAssetsManager';
 import { showAppAlert, showToast } from '../shared/GlobalDialogHost';
 import { CASH_IN_HAND_ID } from '../../services/transactionManager';
+import { InvestmentTypeReportTable } from '../investments/InvestmentTypeReportTable';
+import { InvestmentProposalCard } from '../investments/InvestmentProposalCard';
 
 export type { SanchaypatraAsset, FDRAsset, DPSAsset, PaperAssetUnion };
 export { INITIAL_SANCHAYPATRA_PORTFOLIO };
@@ -48,7 +50,7 @@ const POPULAR_BANKS = [
 
 export const PaperAssetsScreen: React.FC = () => {
   const { width } = useWindowDimensions();
-  const isMobile = width < 640;
+  const isMobile = width < 720;
 
   const [filter, setFilter] = useState<'ALL' | 'FDR' | 'DPS' | 'SANCHAYPATRA'>('ALL');
   const [paperAssets, setPaperAssets] = useState<PaperAssetUnion[]>([]);
@@ -77,6 +79,7 @@ export const PaperAssetsScreen: React.FC = () => {
   const [pSourceTax, setPSourceTax] = useState('10');
   const [pInterval, setPInterval] = useState<'Monthly' | '3 Months' | 'At Maturity'>('At Maturity');
   const [pDeductNow, setPDeductNow] = useState(false);
+  const [pRemarks, setPRemarks] = useState('');
 
   // DPS Specific Fields
   const [pEmi, setPEmi] = useState('');
@@ -118,6 +121,7 @@ export const PaperAssetsScreen: React.FC = () => {
     setPEmi('');
     setPAlreadyDeposited('');
     setPDeductNow(false);
+    setPRemarks('');
 
     const today = new Date().toISOString().slice(0, 10);
     setPActivationDate(today);
@@ -173,6 +177,7 @@ export const PaperAssetsScreen: React.FC = () => {
     setPAddress(asset.address || '');
     setPProfitRate(String(asset.profitRateYearly || 0));
     setPMaturityDate(asset.maturityDate || '');
+    setPRemarks(asset.remarks || '');
 
     if (asset.type === 'Sanchaypatra') {
       setPName(asset.name);
@@ -269,6 +274,7 @@ export const PaperAssetsScreen: React.FC = () => {
         monthlyReturn: monthlyNet,
         sourceTaxAnnual: annualTax,
         closingDaysRemaining: calculateDaysLeftToDate(matDate),
+        remarks: pRemarks.trim() || undefined,
       };
     } else if (assetFormType === 'DPS') {
       const tenorYears = Math.max(1, Math.round((months / 12) * 10) / 10);
@@ -295,6 +301,7 @@ export const PaperAssetsScreen: React.FC = () => {
         totalDepositedSoFar: deposited,
         closingDaysRemaining: calculateDaysLeftToDate(matDate),
         installmentsPaid: Math.max(1, Math.round(deposited / numericVal)),
+        remarks: pRemarks.trim() || undefined,
       };
     } else {
       savedObj = {
@@ -318,6 +325,7 @@ export const PaperAssetsScreen: React.FC = () => {
         sourceTaxDeductedPerInterval: Math.round(taxInterval),
         totalTaxDeductedAnnual: annualTax,
         closingDaysRemaining: calculateDaysLeftToDate(matDate),
+        remarks: pRemarks.trim() || undefined,
       };
     }
 
@@ -666,6 +674,23 @@ export const PaperAssetsScreen: React.FC = () => {
           </View>
         )}
       </GlassCard>
+
+      {/* 1B. Official Type-Wise Investment Report Table (FDR / DPS / Sanchaypatra + PDF Download) */}
+      <InvestmentTypeReportTable
+        assets={paperAssets}
+        initialType="FDR"
+        onEditAsset={openEditModal}
+        onQuickAddType={openAddModal}
+      />
+
+      {/* 1C. Financial Investment Proposal Grounded in Cash in Hand & Liquid Assets */}
+      <InvestmentProposalCard
+        onOpenEntry={(t) => {
+          if (t === 'fdr') openAddModal('FDR');
+          else if (t === 'dps') openAddModal('DPS');
+          else if (t === 'sanchaypatra') openAddModal('Sanchaypatra');
+        }}
+      />
 
       {/* 2. Filter Pills */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -1090,8 +1115,8 @@ export const PaperAssetsScreen: React.FC = () => {
       )}
 
       {/* 4. Mobile & Desktop Friendly Add/Edit FDR, DPS & Sanchaypatra Modal */}
-      <Modal visible={modalOpen} transparent animationType="fade" onRequestClose={() => setModalOpen(false)}>
-        <View style={[styles.modalOverlay, isMobile && { padding: 8 }]}>
+      <Modal visible={modalOpen} transparent animationType={isMobile ? 'slide' : 'fade'} onRequestClose={() => setModalOpen(false)}>
+        <View style={[styles.modalOverlay, isMobile && styles.modalOverlayMobile]}>
           <View style={[styles.modalCard, isMobile && styles.modalCardMobile]}>
             <View style={styles.modalHeader}>
               <View>
@@ -1392,6 +1417,15 @@ export const PaperAssetsScreen: React.FC = () => {
                 </View>
               </View>
 
+              <Text style={styles.inputLabel}>REMARKS / NOMINEE OR RENEWAL NOTE (OPTIONAL)</Text>
+              <TextInput
+                style={styles.input}
+                value={pRemarks}
+                onChangeText={setPRemarks}
+                placeholder="e.g. Auto-renew principal, Joint A/C, Nominee: Spouse"
+                placeholderTextColor="#94A3B8"
+              />
+
               {!editingAssetId && (
                 <TouchableOpacity
                   style={[styles.deductToggle, pDeductNow && styles.deductToggleActive]}
@@ -1479,7 +1513,7 @@ export const PaperAssetsScreen: React.FC = () => {
 
       {/* 5. Sanchaypatra 108-Installment Earnings Schedule Modal */}
       <Modal visible={showEarningsSchedule} transparent animationType="slide" onRequestClose={() => setShowEarningsSchedule(false)}>
-        <View style={[styles.modalOverlay, isMobile && { padding: 8 }]}>
+        <View style={[styles.modalOverlay, isMobile && styles.modalOverlayMobile]}>
           <View style={[styles.earningsModalCard, isMobile && styles.modalCardMobile]}>
             <View style={styles.earningsModalHeader}>
               <View style={{ flex: 1 }}>
@@ -2001,14 +2035,25 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
+    width: '100%',
+    maxWidth: '100%',
     backgroundColor: 'rgba(15, 23, 42, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.md,
+    overflow: 'hidden',
+  },
+  modalOverlayMobile: {
+    justifyContent: 'flex-end',
+    alignItems: 'stretch',
+    padding: 0,
+    width: '100%',
+    maxWidth: '100%',
   },
   modalCard: {
-    width: '96%',
+    width: '100%',
     maxWidth: 660,
+    minWidth: 0,
     maxHeight: '92%',
     backgroundColor: '#FFFFFF',
     borderRadius: Radius.xl,
@@ -2016,22 +2061,28 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#CBD5E1',
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
   },
   modalCardMobile: {
     width: '100%',
-    maxHeight: '95%',
+    maxWidth: '100%',
+    alignSelf: 'stretch',
+    maxHeight: '94%',
     paddingHorizontal: 14,
     paddingTop: 14,
-    paddingBottom: 12,
-    borderRadius: Radius.lg,
+    paddingBottom: 14,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
   },
   modalScrollView: {
     flex: 1,
     width: '100%',
+    minWidth: 0,
   },
   modalScrollContent: {
     paddingBottom: 24,
@@ -2095,34 +2146,43 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   inputLabel: {
-    fontSize: 11,
+    fontSize: 12.5,
     fontWeight: '800',
-    color: '#475569',
-    marginTop: 10,
-    marginBottom: 4,
-    letterSpacing: 0.4,
+    color: '#1E293B',
+    marginTop: 12,
+    marginBottom: 5,
+    letterSpacing: 0.3,
   },
   input: {
+    width: '100%',
+    minWidth: 0,
+    maxWidth: '100%',
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderWidth: 1.5,
+    borderColor: '#94A3B8',
     borderRadius: Radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    fontSize: 14.5,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 48,
+    fontSize: 16,
     fontWeight: '600',
     color: '#0F172A',
   },
   twoCol: {
     flexDirection: 'row',
     gap: 12,
+    width: '100%',
+    minWidth: 0,
   },
   oneCol: {
     flexDirection: 'column',
-    gap: 2,
+    gap: 4,
+    width: '100%',
+    minWidth: 0,
   },
   col: {
     flex: 1,
+    minWidth: 0,
   },
   chipRow: {
     flexDirection: 'row',

@@ -21,6 +21,7 @@ import {
   CASH_IN_HAND_ID,
   subscribeToBalanceUpdates,
 } from '../../services/transactionManager';
+import { QuickSmartEntryCard } from '../expenses/QuickSmartEntryCard';
 
 type PresetRange = 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_3_MONTHS' | 'THIS_YEAR' | 'CUSTOM';
 type ViewFilterType = 'ALL' | 'INCOMES_ONLY' | 'EXPENSES_ONLY' | 'DAILY_CARDS';
@@ -440,6 +441,11 @@ export const IncomeExpenseDetailsScreen: React.FC<IncomeExpenseDetailsScreenProp
           }} />
         )}
       {/* 1. Header Toolbar */}
+      <QuickSmartEntryCard
+        defaultKind="expense"
+        onSaved={() => setRefreshKey((k) => k + 1)}
+        onOpenFullModal={() => onOpenNewTransaction && onOpenNewTransaction()}
+      />
       <View style={styles.topHeader}>
         <View style={styles.headerLeft}>
           {onBackToDashboard && (

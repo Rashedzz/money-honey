@@ -32,6 +32,8 @@ import { subscribeToBalanceUpdates } from '../../services/transactionManager';
 import { PaperAssetsManager } from '../../services/paperAssetsManager';
 import { SidebarTabType } from '../navigation/AppSidebar';
 import { showToast } from '../shared/GlobalDialogHost';
+import { MonetaryIntelligencePanel } from '../intelligence/MonetaryIntelligencePanel';
+import { InvestmentProposalCard } from '../investments/InvestmentProposalCard';
 
 interface SuperIntelligenceScreenProps {
   onNavigateTab: (tab: SidebarTabType) => void;
@@ -48,11 +50,12 @@ interface ChatMessage {
 }
 
 const QUICK_PROMPTS = [
+  'How can I become a businessman & earn passive income from my cash?',
+  'Give me a Financial Investment Proposal from my Cash in Hand & Banks',
+  'Analyze my expense & income trends and how to save more',
   'Paid 3,500 electricity bill from bKash yesterday',
   'আজকে ২৫০০ টাকা বাজার খরচ নগদ থেকে',
   'What is my passive income & next profit date?',
-  'How much Zakat do I owe this year?',
-  'How should I invest 10 lakh in Bangladesh?',
 ];
 
 const SAMPLE_BD_SMS = `Payment Tk 3,450.00 to DESCO Prepaid is successful via bKash. Balance Tk 18,200.00.
@@ -65,7 +68,9 @@ export const SuperIntelligenceScreen: React.FC<SuperIntelligenceScreenProps> = (
   const { width } = useWindowDimensions();
   const isMobile = width < 680;
 
-  const [subTab, setSubTab] = useState<'copilot' | 'importer' | 'digest' | 'simulator'>('copilot');
+  const [subTab, setSubTab] = useState<
+    'masterplan' | 'proposal' | 'copilot' | 'importer' | 'digest' | 'simulator'
+  >('masterplan');
   const [refreshTick, setRefreshTick] = useState(0);
 
   // Simulator State
@@ -255,6 +260,8 @@ export const SuperIntelligenceScreen: React.FC<SuperIntelligenceScreenProps> = (
         {/* Sub-Navigation Pills */}
         <View style={styles.subTabBar}>
           {[
+            { id: 'masterplan', label: '💼 Passive & Businessman AI' },
+            { id: 'proposal', label: '💡 Investment Proposal' },
             { id: 'copilot', label: '🤖 AI Copilot (BN/EN)' },
             { id: 'importer', label: '📩 SMS & CSV Importer' },
             { id: 'digest', label: '🧠 Score & Weekly Digest' },
@@ -276,6 +283,18 @@ export const SuperIntelligenceScreen: React.FC<SuperIntelligenceScreenProps> = (
           })}
         </View>
       </View>
+
+      {/* ==================== TAB 0A: MONETARY INTELLIGENCE, TRENDS & BUSINESSMAN MASTERPLAN ==================== */}
+      {subTab === 'masterplan' && (
+        <MonetaryIntelligencePanel
+          mode="full"
+          onNavigateInvestments={() => setSubTab('proposal')}
+          onNavigateProjects={() => onNavigateTab('projects')}
+        />
+      )}
+
+      {/* ==================== TAB 0B: LIVE FINANCIAL INVESTMENT PROPOSAL ==================== */}
+      {subTab === 'proposal' && <InvestmentProposalCard />}
 
       {/* ==================== TAB 1: BANGLA + ENGLISH AI COPILOT ==================== */}
       {subTab === 'copilot' && (

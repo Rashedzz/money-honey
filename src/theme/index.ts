@@ -40,16 +40,16 @@ export const Colors = {
   danger: '#DC2626',       // Financial Outflow / Debt Crimson
   success: '#16A34A',      // Financial Inflow / Profit Emerald
 
-  // Typography
-  textPrimary: '#0F172A',  // Slate 900 crisp heading & numbers
-  textSecondary: '#334155', // Slate 700 readable body
-  textMuted: '#64748B',    // Slate 500 labels & helper text
-  textOnDark: '#FFFFFF',   // White text
+  // Typography (High-contrast executive legibility on mobile & laptop)
+  textPrimary: '#0F172A',   // Slate 900 crisp heading & numbers
+  textSecondary: '#1E293B', // Slate 800 high-contrast readable body
+  textMuted: '#475569',     // Slate 600 clear labels & helper text (upgraded from low-contrast #64748B)
+  textOnDark: '#FFFFFF',    // White text
 
   // Borders & Dividers
-  border: '#E2E8F0',       // Clean Slate 200 border (replaces sky blue)
-  borderLight: '#F1F5F9',  // Slate 100 divider
-  borderActive: '#0F172A', // Executive focus border
+  border: '#CBD5E1',        // Clear Slate 300 card/input border for mobile daylight visibility
+  borderLight: '#E2E8F0',   // Clean Slate 200 divider
+  borderActive: '#0F172A',  // Executive focus border
 
   // Gradients (Subtle, clean, non-rainbow)
   gradientGreen: ['#16A34A', '#15803D'],
@@ -63,13 +63,13 @@ export const Colors = {
 export const Typography = {
   displayXL: { fontSize: 36, fontWeight: '800' as const, letterSpacing: -0.9, color: '#0F172A' },
   displayL: { fontSize: 28, fontWeight: '800' as const, letterSpacing: -0.6, color: '#0F172A' },
-  displayM: { fontSize: 22, fontWeight: '700' as const, letterSpacing: -0.3, color: '#0F172A' },
-  heading: { fontSize: 18, fontWeight: '700' as const, letterSpacing: -0.2, color: '#0F172A' },
-  subheading: { fontSize: 15, fontWeight: '600' as const, color: '#0F172A' },
-  label: { fontSize: 11.5, fontWeight: '700' as const, letterSpacing: 0.6, textTransform: 'uppercase' as const, color: '#64748B' },
-  body: { fontSize: 14.5, fontWeight: '400' as const, lineHeight: 21, color: '#334155' },
-  bodyBold: { fontSize: 14.5, fontWeight: '700' as const, color: '#0F172A' },
-  caption: { fontSize: 12.5, fontWeight: '500' as const, color: '#64748B' },
+  displayM: { fontSize: 22, fontWeight: '800' as const, letterSpacing: -0.3, color: '#0F172A' },
+  heading: { fontSize: 19, fontWeight: '800' as const, letterSpacing: -0.2, color: '#0F172A' },
+  subheading: { fontSize: 16, fontWeight: '700' as const, color: '#0F172A' },
+  label: { fontSize: 12.5, fontWeight: '800' as const, letterSpacing: 0.5, textTransform: 'uppercase' as const, color: '#475569' },
+  body: { fontSize: 15, fontWeight: '500' as const, lineHeight: 22, color: '#1E293B' },
+  bodyBold: { fontSize: 15, fontWeight: '700' as const, color: '#0F172A' },
+  caption: { fontSize: 13, fontWeight: '600' as const, color: '#475569' },
 };
 
 export const Spacing = { xs: 4, sm: 8, md: 14, lg: 20, xl: 28, xxl: 36 };
