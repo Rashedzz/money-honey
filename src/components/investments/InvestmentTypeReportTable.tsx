@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -35,6 +35,8 @@ export const InvestmentTypeReportTable: React.FC<InvestmentTypeReportTableProps>
   const { width } = useWindowDimensions();
   const isMobile = width < 720;
   const { user } = useAuth();
+  const hScrollRef = useRef<ScrollView>(null);
+  const [hScrollX, setHScrollX] = useState(0);
 
   // Default gracefully to ALL or initialType; if initialType is FDR and user has 0 FDRs but has Sanchaypatra, still let them switch 1-tap
   const [reportType, setReportType] = useState<InvestmentReportFilterType>(() => {
@@ -237,12 +239,76 @@ export const InvestmentTypeReportTable: React.FC<InvestmentTypeReportTableProps>
           )}
         </View>
       ) : (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={true}
-          style={styles.tableHorizScroll}
-          contentContainerStyle={{ minWidth: 1080 }}
-        >
+        <View style={styles.tableHorizScroll}>
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+              backgroundColor: '#F1F5F9',
+              paddingHorizontal: 12,
+              paddingVertical: 7,
+              borderBottomWidth: 1,
+              borderBottomColor: '#CBD5E1',
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '800', color: '#334155', flex: 1, minWidth: 170 }}>
+              ↔ Swipe left / right to view Opening, Closing, Remaining Months, Profit %, Deposit & Remarks
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 1,
+                  borderColor: '#94A3B8',
+                  paddingHorizontal: 9,
+                  paddingVertical: 4,
+                  borderRadius: 999,
+                }}
+                onPress={() => {
+                  const nx = Math.max(0, hScrollX - 260);
+                  hScrollRef.current?.scrollTo({ x: nx, animated: true });
+                  setHScrollX(nx);
+                }}
+              >
+                <Ionicons name="chevron-back" size={14} color="#0F172A" />
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F172A' }}>Left</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 1,
+                  borderColor: '#94A3B8',
+                  paddingHorizontal: 9,
+                  paddingVertical: 4,
+                  borderRadius: 999,
+                }}
+                onPress={() => {
+                  const nx = hScrollX + 260;
+                  hScrollRef.current?.scrollTo({ x: nx, animated: true });
+                  setHScrollX(nx);
+                }}
+              >
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F172A' }}>Right</Text>
+                <Ionicons name="chevron-forward" size={14} color="#0F172A" />
+              </TouchableOpacity>
+            </View>
+          </View>
+          <ScrollView
+            ref={hScrollRef}
+            horizontal
+            showsHorizontalScrollIndicator={true}
+            nestedScrollEnabled={true}
+            scrollEventThrottle={16}
+            onScroll={(e) => setHScrollX(e.nativeEvent.contentOffset.x)}
+            contentContainerStyle={{ minWidth: 1080 }}
+          >
           <View style={styles.tableWrap}>
             {/* Table Header */}
             <View style={styles.thead}>
@@ -377,7 +443,8 @@ export const InvestmentTypeReportTable: React.FC<InvestmentTypeReportTableProps>
               {onEditAsset && <View style={{ width: 64 }} />}
             </View>
           </View>
-        </ScrollView>
+          </ScrollView>
+        </View>
       )}
     </GlassCard>
   );

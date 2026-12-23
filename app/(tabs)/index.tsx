@@ -70,6 +70,7 @@ import { QuickenRegisterScreen } from '../../src/components/quicken/QuickenRegis
 import { CategoryManager } from '../../src/services/categoryManager';
 import { VoiceInputModal } from '../../src/components/voice/VoiceInputModal';
 import { SmartScanSmsModal, SmartInputTab } from '../../src/components/modals/SmartScanSmsModal';
+import { GlobalVaultSearchModal } from '../../src/components/modals/GlobalVaultSearchModal';
 import AccountsScreen, { getStoredBankAccounts, BankAccountItem } from './accounts';
 import LoansScreen from './loans';
 import { useAutoCloudSync } from '../../src/hooks/useAutoCloudSync';
@@ -251,6 +252,7 @@ export default function MasterDashboardScreen() {
   const [voiceModalVisible, setVoiceModalVisible] = useState(false);
   const [smartScanModalVisible, setSmartScanModalVisible] = useState(false);
   const [smartScanInitialTab, setSmartScanInitialTab] = useState<SmartInputTab>('scan_image');
+  const [globalSearchVisible, setGlobalSearchVisible] = useState(false);
   const [qrModalVisible, setQrModalVisible] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [firebaseModalVisible, setFirebaseModalVisible] = useState(false);
@@ -613,6 +615,16 @@ export default function MasterDashboardScreen() {
                   {isDesktop && <Text style={styles.utilityOutlineBtnText}>QR / Share App</Text>}
                 </TouchableOpacity>
 
+                {/* Global Instant Vault Search Button */}
+                <TouchableOpacity
+                  style={styles.utilityOutlineBtn}
+                  onPress={() => setGlobalSearchVisible(true)}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="search-outline" size={16} color="#0F172A" />
+                  {isDesktop && <Text style={styles.utilityOutlineBtnText}>Search</Text>}
+                </TouchableOpacity>
+
                 {/* Smart Snapshot OCR Scan & SMS Reader Button */}
                 <TouchableOpacity
                   style={styles.utilityOutlineBtn}
@@ -772,6 +784,13 @@ export default function MasterDashboardScreen() {
             <PhysicalAssetsScreen
               assets={assets}
               onAddAsset={(a) => setAssets([a, ...assets])}
+              onUpdateAsset={(updated) => {
+                setAssets((prev: AssetItem[]) => {
+                  const next = prev.map((item) => (item.id === updated.id ? updated : item));
+                  FirebaseSyncService.pushCategory(user?.id || null, 'physical_assets', next);
+                  return next;
+                });
+              }}
               onOpenAddAsset={() => openModal('asset')}
               onDeleteAsset={(id) => {
                 setAssets((prev: AssetItem[]) => {
@@ -1427,6 +1446,13 @@ export default function MasterDashboardScreen() {
           setSmartScanInitialTab('scan_image');
           setSmartScanModalVisible(true);
         }}
+      />
+
+      {/* Global Instant Vault Search Modal */}
+      <GlobalVaultSearchModal
+        visible={globalSearchVisible}
+        onClose={() => setGlobalSearchVisible(false)}
+        onNavigateTab={(tab) => setActiveTab(tab)}
       />
 
       {/* Smart Camera/Snapshot OCR, SMS Reader, Multi-Row Sheet & Recurring Hub */}

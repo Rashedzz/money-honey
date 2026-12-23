@@ -23,6 +23,7 @@ import {
   CASH_IN_HAND_ID,
   subscribeToBalanceUpdates,
 } from '../../services/transactionManager';
+import { showAppAlert, showToast } from '../shared/GlobalDialogHost';
 
 export interface ProjectItem {
   id: string;
@@ -761,10 +762,43 @@ export const ProjectsScreen: React.FC<ProjectsScreenProps> = ({ onBackToDashboar
                       {tx.notes ? <Text style={styles.txNotesText}>Note: {tx.notes}</Text> : null}
                     </View>
 
-                    <View style={{ alignItems: 'flex-end' }}>
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
                       <Text style={[styles.txAmountText, isIncome ? { color: '#16A34A' } : { color: '#EF4444' }]}>
                         {isIncome ? '+' : '−'}৳ {tx.amount.toLocaleString('en-IN')}
                       </Text>
+                      <TouchableOpacity
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 6,
+                          backgroundColor: '#FEF2F2',
+                          borderWidth: 1,
+                          borderColor: '#FECACA',
+                        }}
+                        onPress={() => {
+                          showAppAlert(
+                            'Reverse Project Entry?',
+                            `Reverse "${tx.title}" (৳${tx.amount.toLocaleString('en-IN')}) and restore account balance?`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: '↺ Reverse',
+                                style: 'destructive',
+                                onPress: () => {
+                                  const res = isIncome
+                                    ? TransactionManager.reverseIncome(tx.id)
+                                    : TransactionManager.reverseExpense(tx.id);
+                                  if (res.success) showToast(res.message);
+                                },
+                              },
+                            ]
+                          );
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#B91C1C' }}>
+                          ↺ Reverse
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
                 );

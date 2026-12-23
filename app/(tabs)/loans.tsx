@@ -20,6 +20,8 @@ import {
 import { FirebaseSyncService } from '../../src/services/firebaseSync';
 import { FormDraftManager } from '../../src/utils/formDrafts';
 import { useAuth } from '../../src/auth/AuthContext';
+import { TransactionManager } from '../../src/services/transactionManager';
+import { showAppAlert, showToast } from '../../src/components/shared/GlobalDialogHost';
 
 export interface LoanItem {
   id: string;
@@ -781,7 +783,87 @@ export default function LoansScreen() {
                           {loan.isOutsideBank ? '0% Interest' : `${loan.annualInterestRate}% p.a.`}
                         </Text>
                       </View>
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        <TouchableOpacity
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            backgroundColor: '#0F172A',
+                            paddingHorizontal: 10,
+                            paddingVertical: 6,
+                            borderRadius: Radius.sm,
+                          }}
+                          onPress={() => {
+                            const accs = TransactionManager.getAccountsWithCash();
+                            const matchedAcc =
+                              accs.find(
+                                (a) =>
+                                  loan.linkedAccountName &&
+                                  a.bankName.toLowerCase().includes(loan.linkedAccountName.toLowerCase().split(' ')[0])
+                              ) ||
+                              accs.find((a) => a.accountType !== 'Physical Cash') ||
+                              accs[0];
+                            const emi = Math.max(0, Math.round(loan.monthlyEMI || 0));
+                            if (emi <= 0) {
+                              showToast('Set a Monthly EMI (> 0) first.', 'error');
+                              return;
+                            }
+                            const monthlyRate = loan.isOutsideBank ? 0 : (loan.annualInterestRate || 0) / 100 / 12;
+                            const interestPortion = Math.round((loan.outstandingPrincipal || 0) * monthlyRate);
+                            const principalPaydown = Math.max(0, Math.min(loan.outstandingPrincipal, emi - interestPortion));
+
+                            showAppAlert(
+                              'Record Monthly EMI Payment',
+                              `Pay ৳${emi.toLocaleString('en-IN')} EMI for "${loan.title}" from ${matchedAcc?.bankName || 'Account'}?\n\n• Interest portion: ৳${interestPortion.toLocaleString('en-IN')}\n• Principal paydown: ৳${principalPaydown.toLocaleString('en-IN')}\n• New Outstanding Principal: ৳${Math.max(0, loan.outstandingPrincipal - principalPaydown).toLocaleString('en-IN')}`,
+                              [
+                                { text: 'Cancel', style: 'cancel' },
+                                {
+                                  text: '✓ Pay & Record EMI',
+                                  onPress: () => {
+                                    TransactionManager.recordExpense({
+                                      title: `Loan EMI — ${loan.title}`,
+                                      amount: emi,
+                                      category: 'Debt Service EMI & Bank Loans',
+                                      accountId: matchedAcc?.id,
+                                      notes: `Principal ৳${principalPaydown.toLocaleString('en-IN')} + Interest ৳${interestPortion.toLocaleString('en-IN')}`,
+                                      userId: user?.id || undefined,
+                                    });
+                                    // Advance next due date by 1 month
+                                    let nextDue = loan.nextDueDate;
+                                    try {
+                                      const d = new Date(loan.nextDueDate || new Date().toISOString().slice(0, 10));
+                                      if (!isNaN(d.getTime())) {
+                                        d.setMonth(d.getMonth() + 1);
+                                        nextDue = d.toISOString().slice(0, 10);
+                                      }
+                                    } catch (e) {}
+                                    const updatedLoans = loans.map((l) =>
+                                      l.id === loan.id
+                                        ? {
+                                            ...l,
+                                            outstandingPrincipal: Math.max(0, l.outstandingPrincipal - principalPaydown),
+                                            tenorMonthsRemaining: Math.max(0, (l.tenorMonthsRemaining || 1) - 1),
+                                            nextDueDate: nextDue,
+                                          }
+                                        : l
+                                    );
+                                    setLoans(updatedLoans);
+                                    saveStoredLoans(updatedLoans);
+                                    FirebaseSyncService.pushCategory(user?.id || null, 'loans', updatedLoans);
+                                    showToast(`EMI paid (৳${emi.toLocaleString('en-IN')}) — Principal reduced!`);
+                                  },
+                                },
+                              ]
+                            );
+                          }}
+                          activeOpacity={0.85}
+                        >
+                          <Ionicons name="checkmark-circle-outline" size={14} color="#FFFFFF" />
+                          <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>
+                            Pay EMI
+                          </Text>
+                        </TouchableOpacity>
                         <TouchableOpacity style={styles.iconBtn} onPress={() => handleOpenEdit(loan)}>
                           <Ionicons name="pencil" size={15} color="#475569" />
                         </TouchableOpacity>

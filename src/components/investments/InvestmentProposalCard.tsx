@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -31,6 +31,8 @@ export const InvestmentProposalCard: React.FC<InvestmentProposalCardProps> = ({
   const { width } = useWindowDimensions();
   const isMobile = width < 720;
   const { user } = useAuth();
+  const propScrollRef = useRef<ScrollView>(null);
+  const [propScrollX, setPropScrollX] = useState(0);
 
   const [strategyMode, setStrategyMode] = useState<ProposalStrategyMode>('balanced_wealth');
   const [emergencyMonths, setEmergencyMonths] = useState<number>(6);
@@ -218,12 +220,76 @@ export const InvestmentProposalCard: React.FC<InvestmentProposalCardProps> = ({
       </View>
 
       {/* Itemized Proposal Allocation Table */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={true}
-        style={styles.tableScroll}
-        contentContainerStyle={{ minWidth: 880 }}
-      >
+      <View style={styles.tableScroll}>
+        <View
+          style={{
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            backgroundColor: '#F1F5F9',
+            paddingHorizontal: 12,
+            paddingVertical: 7,
+            borderBottomWidth: 1,
+            borderBottomColor: '#CBD5E1',
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '800', color: '#334155', flex: 1, minWidth: 170 }}>
+            ↔ Swipe left / right to view Allocation, Profit %, Net Monthly Gain & Rationale
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#94A3B8',
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: 999,
+              }}
+              onPress={() => {
+                const nx = Math.max(0, propScrollX - 240);
+                propScrollRef.current?.scrollTo({ x: nx, animated: true });
+                setPropScrollX(nx);
+              }}
+            >
+              <Ionicons name="chevron-back" size={14} color="#0F172A" />
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F172A' }}>Left</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#94A3B8',
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: 999,
+              }}
+              onPress={() => {
+                const nx = propScrollX + 240;
+                propScrollRef.current?.scrollTo({ x: nx, animated: true });
+                setPropScrollX(nx);
+              }}
+            >
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F172A' }}>Right</Text>
+              <Ionicons name="chevron-forward" size={14} color="#0F172A" />
+            </TouchableOpacity>
+          </View>
+        </View>
+        <ScrollView
+          ref={propScrollRef}
+          horizontal
+          showsHorizontalScrollIndicator={true}
+          nestedScrollEnabled={true}
+          scrollEventThrottle={16}
+          onScroll={(e) => setPropScrollX(e.nativeEvent.contentOffset.x)}
+          contentContainerStyle={{ minWidth: 880 }}
+        >
         <View style={{ width: '100%', minWidth: 880 }}>
           <View style={styles.thead}>
             <Text style={[styles.th, { width: 38 }]}>Si</Text>
@@ -314,7 +380,8 @@ export const InvestmentProposalCard: React.FC<InvestmentProposalCardProps> = ({
             {onOpenEntry && <View style={{ width: 92 }} />}
           </View>
         </View>
-      </ScrollView>
+        </ScrollView>
+      </View>
 
       {/* Personalized Asset & Cash Advisories */}
       {proposal.assetRebalanceAdvisories.length > 0 && (

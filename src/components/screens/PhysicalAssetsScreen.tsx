@@ -1,27 +1,96 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, Radius } from '../../theme';
 import { GlassCard } from '../shared/GlassCard';
 import { AssetItem, evaluateAssets } from '../../finance/assetEvaluation';
-import { showAppAlert } from '../shared/GlobalDialogHost';
+import { TransactionManager } from '../../services/transactionManager';
+import { showAppAlert, showToast } from '../shared/GlobalDialogHost';
 
 interface PhysicalAssetsScreenProps {
   assets: AssetItem[];
   onAddAsset: (asset: AssetItem) => void;
+  onUpdateAsset?: (updated: AssetItem) => void;
   onOpenAddAsset?: () => void;
   onDeleteAsset?: (id: string) => void;
 }
 
 export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
   assets,
+  onUpdateAsset,
   onOpenAddAsset,
   onDeleteAsset,
 }) => {
   const { width } = useWindowDimensions();
   const isMobile = width < 680;
   const [filter, setFilter] = useState<'ALL' | 'INCOME' | 'IDLE'>('ALL');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editVal, setEditVal] = useState('');
+  const [editRent, setEditRent] = useState('');
+  const [editAppPct, setEditAppPct] = useState('');
   const summary = evaluateAssets(assets);
+
+  const handleStartEditAsset = (asset: AssetItem) => {
+    if (editingId === asset.id) {
+      setEditingId(null);
+      return;
+    }
+    setEditingId(asset.id);
+    setEditName(asset.name);
+    setEditVal(String(asset.currentValuation || 0));
+    setEditRent(String(asset.monthlyIncome || 0));
+    setEditAppPct(String(asset.appreciationRateAnnualPct || 0));
+  };
+
+  const handleSaveAssetEdit = (asset: AssetItem) => {
+    const v = parseFloat(editVal.replace(/,/g, '')) || 0;
+    const r = parseFloat(editRent.replace(/,/g, '')) || 0;
+    const app = parseFloat(editAppPct) || 0;
+    if (!editName.trim() || v <= 0) {
+      showToast('Enter a valid Asset Name and Market Valuation (> 0).', 'error');
+      return;
+    }
+    const updated: AssetItem = {
+      ...asset,
+      name: editName.trim(),
+      currentValuation: v,
+      monthlyIncome: r,
+      isIdle: r === 0,
+      appreciationRateAnnualPct: app,
+      currentRatePerUoM:
+        asset.quantity && asset.quantity > 0 ? Math.round(v / asset.quantity) : asset.currentRatePerUoM,
+    };
+    onUpdateAsset?.(updated);
+    setEditingId(null);
+    showToast(`Updated "${updated.name}" (Valuation: ৳${v.toLocaleString('en-IN')})`);
+  };
+
+  const handleCollectRent = (asset: AssetItem) => {
+    if (!asset.monthlyIncome || asset.monthlyIncome <= 0) return;
+    const accounts = TransactionManager.getAccountsWithCash();
+    const targetAcc = accounts.find((a) => a.accountType !== 'Physical Cash') || accounts[0];
+    showAppAlert(
+      'Collect Monthly Rent Income',
+      `Record +৳${asset.monthlyIncome.toLocaleString('en-IN')} rental income from "${asset.name}" into ${targetAcc?.bankName || 'Cash in Hand'}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: '✓ Credit Rent Now',
+          onPress: () => {
+            TransactionManager.recordIncome({
+              title: `Monthly Rent — ${asset.name}`,
+              amount: asset.monthlyIncome,
+              category: 'Property & Commercial Rental Income',
+              accountId: targetAcc?.id,
+              notes: `Auto-collected rent from asset #${asset.id}`,
+            });
+            showToast(`Credited +৳${asset.monthlyIncome.toLocaleString('en-IN')} rent to ${targetAcc?.bankName || 'Account'}!`);
+          },
+        },
+      ]
+    );
+  };
 
   const filteredAssets = assets.filter((a) => {
     if (filter === 'INCOME') return a.monthlyIncome > 0;
@@ -149,7 +218,7 @@ export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
                     </View>
                   </View>
 
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <View
                       style={[
                         styles.statusPill,
@@ -166,6 +235,48 @@ export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
                       </Text>
                     </View>
 
+                    {!isIdle && (
+                      <TouchableOpacity
+                        style={{
+                          paddingHorizontal: 9,
+                          paddingVertical: 5,
+                          borderRadius: Radius.sm,
+                          backgroundColor: '#15803D',
+                        }}
+                        onPress={() => handleCollectRent(asset)}
+                        activeOpacity={0.8}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>
+                          + Collect Rent
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {onUpdateAsset && (
+                      <TouchableOpacity
+                        style={{
+                          paddingHorizontal: 9,
+                          paddingVertical: 5,
+                          borderRadius: Radius.sm,
+                          backgroundColor: editingId === asset.id ? '#0F172A' : '#F1F5F9',
+                          borderWidth: 1,
+                          borderColor: '#CBD5E1',
+                        }}
+                        onPress={() => handleStartEditAsset(asset)}
+                        activeOpacity={0.8}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: '800',
+                            color: editingId === asset.id ? '#FFFFFF' : '#0F172A',
+                          }}
+                        >
+                          {editingId === asset.id ? 'Close' : '✏️ Edit'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
                     {onDeleteAsset && (
                       <TouchableOpacity
                         style={styles.deleteIconBtn}
@@ -177,6 +288,135 @@ export const PhysicalAssetsScreen: React.FC<PhysicalAssetsScreenProps> = ({
                     )}
                   </View>
                 </View>
+
+                {/* INLINE IN-PLACE EDIT FORM FOR VALUATION & RENT */}
+                {editingId === asset.id && (
+                  <View
+                    style={{
+                      marginTop: 12,
+                      padding: 12,
+                      backgroundColor: '#F8FAFC',
+                      borderRadius: Radius.md,
+                      borderWidth: 1.5,
+                      borderColor: '#0F172A',
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#0F172A' }}>
+                      Update Asset Valuation & Monthly Rent
+                    </Text>
+                    <TextInput
+                      style={{
+                        backgroundColor: '#FFFFFF',
+                        borderWidth: 1.5,
+                        borderColor: '#94A3B8',
+                        borderRadius: Radius.md,
+                        paddingHorizontal: 12,
+                        paddingVertical: 9,
+                        fontSize: 15,
+                        fontWeight: '600',
+                        color: '#0F172A',
+                      }}
+                      value={editName}
+                      onChangeText={setEditName}
+                      placeholder="Asset Name"
+                      placeholderTextColor="#94A3B8"
+                    />
+                    <View style={{ flexDirection: isMobile ? 'column' : 'row', gap: 8 }}>
+                      <View style={{ flex: isMobile ? undefined : 1, width: isMobile ? '100%' : undefined }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#334155', marginBottom: 3 }}>
+                          MARKET VALUATION (৳)
+                        </Text>
+                        <TextInput
+                          style={{
+                            backgroundColor: '#FFFFFF',
+                            borderWidth: 1.5,
+                            borderColor: '#94A3B8',
+                            borderRadius: Radius.md,
+                            paddingHorizontal: 12,
+                            paddingVertical: 9,
+                            fontSize: 15,
+                            fontWeight: '700',
+                            color: '#0F172A',
+                          }}
+                          keyboardType="numeric"
+                          value={editVal}
+                          onChangeText={(v) => setEditVal(v.replace(/[^0-9.]/g, ''))}
+                        />
+                      </View>
+                      <View style={{ flex: isMobile ? undefined : 1, width: isMobile ? '100%' : undefined }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#334155', marginBottom: 3 }}>
+                          MONTHLY RENT (৳)
+                        </Text>
+                        <TextInput
+                          style={{
+                            backgroundColor: '#FFFFFF',
+                            borderWidth: 1.5,
+                            borderColor: '#94A3B8',
+                            borderRadius: Radius.md,
+                            paddingHorizontal: 12,
+                            paddingVertical: 9,
+                            fontSize: 15,
+                            fontWeight: '700',
+                            color: '#0F172A',
+                          }}
+                          keyboardType="numeric"
+                          value={editRent}
+                          onChangeText={(v) => setEditRent(v.replace(/[^0-9.]/g, ''))}
+                        />
+                      </View>
+                      <View style={{ flex: isMobile ? undefined : 0.7, width: isMobile ? '100%' : undefined }}>
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: '#334155', marginBottom: 3 }}>
+                          APPRECIATION (% YoY)
+                        </Text>
+                        <TextInput
+                          style={{
+                            backgroundColor: '#FFFFFF',
+                            borderWidth: 1.5,
+                            borderColor: '#94A3B8',
+                            borderRadius: Radius.md,
+                            paddingHorizontal: 12,
+                            paddingVertical: 9,
+                            fontSize: 15,
+                            fontWeight: '700',
+                            color: '#0F172A',
+                          }}
+                          keyboardType="numeric"
+                          value={editAppPct}
+                          onChangeText={setEditAppPct}
+                        />
+                      </View>
+                    </View>
+                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                      <TouchableOpacity
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingVertical: 9,
+                          borderRadius: Radius.md,
+                          backgroundColor: '#FFFFFF',
+                          borderWidth: 1,
+                          borderColor: '#CBD5E1',
+                        }}
+                        onPress={() => setEditingId(null)}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155' }}>Cancel</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={{
+                          paddingHorizontal: 16,
+                          paddingVertical: 9,
+                          borderRadius: Radius.md,
+                          backgroundColor: '#0F172A',
+                        }}
+                        onPress={() => handleSaveAssetEdit(asset)}
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>
+                          Save Valuation
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
 
               {/* Metric Breakdown Table */}
               <View style={styles.metricGrid}>
