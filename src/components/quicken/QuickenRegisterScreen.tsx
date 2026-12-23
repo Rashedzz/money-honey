@@ -31,6 +31,7 @@ import {
   CASH_IN_HAND_ID,
 } from '../../services/transactionManager';
 import { CategoryManager } from '../../services/categoryManager';
+import { showAppAlert, showToast } from '../shared/GlobalDialogHost';
 
 export interface QuickenTransactionRow {
   id: string;
@@ -452,6 +453,7 @@ export const QuickenRegisterScreen: React.FC<QuickenRegisterScreenProps> = ({
           <Text style={[styles.th, { width: 110, textAlign: 'right' }]}>Payment (−)</Text>
           <Text style={[styles.th, { width: 110, textAlign: 'right' }]}>Deposit (+)</Text>
           <Text style={[styles.th, { width: 120, textAlign: 'right' }]}>Balance</Text>
+          <Text style={[styles.th, { width: 86, textAlign: 'center' }]}>Reverse</Text>
         </View>
 
         {/* Rows Scroll */}
@@ -561,6 +563,53 @@ export const QuickenRegisterScreen: React.FC<QuickenRegisterScreenProps> = ({
                       ? `৳ ${row.runningBalance.toLocaleString('en-IN')}`
                       : '—'}
                   </Text>
+
+                  {/* 1-Tap Reverse Action */}
+                  <View style={{ width: 86, alignItems: 'center', justifyContent: 'center' }}>
+                    <TouchableOpacity
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 4,
+                        borderRadius: 6,
+                        backgroundColor: '#FEF2F2',
+                        borderWidth: 1,
+                        borderColor: '#FECACA',
+                      }}
+                      onPress={() => {
+                        showAppAlert(
+                          'Reverse This Entry?',
+                          `Reverse "${row.payee}" (৳${row.amount.toLocaleString('en-IN')}) and restore ${row.accountName} balance?`,
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: '↺ Reverse',
+                              style: 'destructive',
+                              onPress: () => {
+                                if (row.id.startsWith('exp_')) {
+                                  const rawId = row.id.slice(4);
+                                  const res = TransactionManager.reverseExpense(rawId);
+                                  if (res.success) showToast(res.message);
+                                } else if (row.id.startsWith('inc_')) {
+                                  const rawId = row.id.slice(4);
+                                  const res = TransactionManager.reverseIncome(rawId);
+                                  if (res.success) showToast(res.message);
+                                } else if (row.id.startsWith('trf_')) {
+                                  const rawId = row.id.slice(4).replace(/_(out|in)$/, '');
+                                  const res = TransactionManager.reverseTransfer(rawId);
+                                  if (res.success) showToast(res.message);
+                                }
+                                setRefreshKey((k) => k + 1);
+                              },
+                            },
+                          ]
+                        );
+                      }}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#B91C1C' }}>
+                        ↺ Reverse
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               );
             })

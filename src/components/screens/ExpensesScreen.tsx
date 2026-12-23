@@ -20,6 +20,7 @@ import {
 import { UniversalEntryModal, EntryType } from '../modals/UniversalEntryModal';
 import { CategoryManager, FinancialCategory } from '../../services/categoryManager';
 import { QuickSmartEntryCard } from '../expenses/QuickSmartEntryCard';
+import { LiveTransactionsLedgerCard } from '../expenses/LiveTransactionsLedgerCard';
 import { MonetaryIntelligencePanel } from '../intelligence/MonetaryIntelligencePanel';
 
 interface ExpensesScreenProps {
@@ -209,6 +210,9 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onOpenCategorySe
         onSaved={() => setExpenses(TransactionManager.getStoredExpenses())}
         onOpenFullModal={(k) => openEntry(k)}
       />
+
+      {/* 1C. Full Live Incomes & Expenses List with Inline Edit & 1-Tap Reverse */}
+      <LiveTransactionsLedgerCard title="All Recorded Incomes & Expenses (Inline Edit & 1-Tap Reverse)" />
 
       {/* 2. Executive Outflow Summary Card */}
       <View style={styles.summaryCard}>

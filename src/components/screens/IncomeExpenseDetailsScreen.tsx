@@ -22,6 +22,8 @@ import {
   subscribeToBalanceUpdates,
 } from '../../services/transactionManager';
 import { QuickSmartEntryCard } from '../expenses/QuickSmartEntryCard';
+import { LiveTransactionsLedgerCard } from '../expenses/LiveTransactionsLedgerCard';
+import { showToast } from '../shared/GlobalDialogHost';
 
 type PresetRange = 'THIS_MONTH' | 'LAST_MONTH' | 'LAST_3_MONTHS' | 'THIS_YEAR' | 'CUSTOM';
 type ViewFilterType = 'ALL' | 'INCOMES_ONLY' | 'EXPENSES_ONLY' | 'DAILY_CARDS';
@@ -1006,6 +1008,15 @@ export const IncomeExpenseDetailsScreen: React.FC<IncomeExpenseDetailsScreenProp
         </View>
       )}
 
+      {/* 4B. Individual Incomes & Expenses List for Selected Period (Inline Edit & 1-Tap Reverse) */}
+      <View style={{ marginTop: 14 }}>
+        <LiveTransactionsLedgerCard
+          title={`Individual Incomes & Expenses (${startDate} → ${endDate}) — Edit or Reverse`}
+          filterStartDate={startDate}
+          filterEndDate={endDate}
+        />
+      </View>
+
       {/* 5. Day Transaction Drilldown Modal / Popover */}
       {selectedDayDetail && (
         <View style={styles.modalBackdrop}>
@@ -1037,9 +1048,33 @@ export const IncomeExpenseDetailsScreen: React.FC<IncomeExpenseDetailsScreenProp
                       </Text>
                       {inc.notes ? <Text style={styles.drillItemNotes}>Notes: {inc.notes}</Text> : null}
                     </View>
-                    <Text style={[styles.drillItemAmount, { color: '#16A34A' }]}>
-                      +৳ {inc.amount.toLocaleString('en-IN')}
-                    </Text>
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <Text style={[styles.drillItemAmount, { color: '#16A34A' }]}>
+                        +৳ {inc.amount.toLocaleString('en-IN')}
+                      </Text>
+                      <TouchableOpacity
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 6,
+                          backgroundColor: '#FEF2F2',
+                          borderWidth: 1,
+                          borderColor: '#FECACA',
+                        }}
+                        onPress={() => {
+                          const res = TransactionManager.reverseIncome(inc.id);
+                          if (res.success) {
+                            showToast(res.message);
+                            setSelectedDayDetail(null);
+                            setRefreshKey((k) => k + 1);
+                          }
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#B91C1C' }}>
+                          ↺ Reverse
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 ))
               )}
@@ -1060,9 +1095,33 @@ export const IncomeExpenseDetailsScreen: React.FC<IncomeExpenseDetailsScreenProp
                       </Text>
                       {exp.notes ? <Text style={styles.drillItemNotes}>Notes: {exp.notes}</Text> : null}
                     </View>
-                    <Text style={[styles.drillItemAmount, { color: '#EF4444' }]}>
-                      −৳ {exp.amount.toLocaleString('en-IN')}
-                    </Text>
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <Text style={[styles.drillItemAmount, { color: '#EF4444' }]}>
+                        −৳ {exp.amount.toLocaleString('en-IN')}
+                      </Text>
+                      <TouchableOpacity
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 6,
+                          backgroundColor: '#FEF2F2',
+                          borderWidth: 1,
+                          borderColor: '#FECACA',
+                        }}
+                        onPress={() => {
+                          const res = TransactionManager.reverseExpense(exp.id);
+                          if (res.success) {
+                            showToast(res.message);
+                            setSelectedDayDetail(null);
+                            setRefreshKey((k) => k + 1);
+                          }
+                        }}
+                      >
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#B91C1C' }}>
+                          ↺ Reverse
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 ))
               )}

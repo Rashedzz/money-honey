@@ -10,10 +10,15 @@ export interface AuditUndoEntry {
   timestamp: string;
   actionType:
     | 'EXPENSE_ADDED'
+    | 'EXPENSE_UPDATED'
+    | 'EXPENSE_REVERSED'
     | 'EXPENSE_DELETED'
     | 'INCOME_ADDED'
+    | 'INCOME_UPDATED'
+    | 'INCOME_REVERSED'
     | 'INCOME_DELETED'
     | 'TRANSFER_ADDED'
+    | 'TRANSFER_REVERSED'
     | 'WITHDRAWAL_ADDED'
     | 'ACCOUNT_UPDATED'
     | 'ASSET_DELETED'

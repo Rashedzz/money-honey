@@ -38,6 +38,7 @@ import { DynamicMoneyTree } from '../../src/components/visuals/DynamicMoneyTree'
 import { UndoToastBar } from '../../src/components/shared/UndoToastBar';
 import { AppLockScreen } from '../../src/components/shared/AppLockScreen';
 import { QuickSmartEntryCard } from '../../src/components/expenses/QuickSmartEntryCard';
+import { LiveTransactionsLedgerCard } from '../../src/components/expenses/LiveTransactionsLedgerCard';
 import { useAppTheme } from '../../src/theme/ThemeContext';
 
 // Auth System & Stock Market Modules
@@ -68,6 +69,7 @@ import { QuickenBillsScheduleStrip } from '../../src/components/quicken/QuickenB
 import { QuickenRegisterScreen } from '../../src/components/quicken/QuickenRegisterScreen';
 import { CategoryManager } from '../../src/services/categoryManager';
 import { VoiceInputModal } from '../../src/components/voice/VoiceInputModal';
+import { SmartScanSmsModal, SmartInputTab } from '../../src/components/modals/SmartScanSmsModal';
 import AccountsScreen, { getStoredBankAccounts, BankAccountItem } from './accounts';
 import LoansScreen from './loans';
 import { useAutoCloudSync } from '../../src/hooks/useAutoCloudSync';
@@ -247,6 +249,8 @@ export default function MasterDashboardScreen() {
   const [entryModalVisible, setEntryModalVisible] = useState(false);
   const [modalInitialType, setModalInitialType] = useState<EntryType>('expense');
   const [voiceModalVisible, setVoiceModalVisible] = useState(false);
+  const [smartScanModalVisible, setSmartScanModalVisible] = useState(false);
+  const [smartScanInitialTab, setSmartScanInitialTab] = useState<SmartInputTab>('scan_image');
   const [qrModalVisible, setQrModalVisible] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [firebaseModalVisible, setFirebaseModalVisible] = useState(false);
@@ -609,6 +613,19 @@ export default function MasterDashboardScreen() {
                   {isDesktop && <Text style={styles.utilityOutlineBtnText}>QR / Share App</Text>}
                 </TouchableOpacity>
 
+                {/* Smart Snapshot OCR Scan & SMS Reader Button */}
+                <TouchableOpacity
+                  style={styles.utilityOutlineBtn}
+                  onPress={() => {
+                    setSmartScanInitialTab('scan_image');
+                    setSmartScanModalVisible(true);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="scan-outline" size={16} color="#0F172A" />
+                  {isDesktop && <Text style={styles.utilityOutlineBtnText}>Scan / SMS</Text>}
+                </TouchableOpacity>
+
                 {/* Voice Data Input Button */}
                 <TouchableOpacity
                   style={styles.utilityOutlineBtn}
@@ -903,6 +920,12 @@ export default function MasterDashboardScreen() {
 
               {/* 2B. Effortless 1-Tap Quick Expense & Income Smart Entry */}
               <QuickSmartEntryCard onOpenFullModal={(k) => openModal(k)} />
+
+              {/* 2C. Live Recent Incomes & Expenses List with Inline Edit & 1-Tap Reverse */}
+              <LiveTransactionsLedgerCard
+                title="Recent Incomes & Expenses (Edit or Reverse Any Entry)"
+                compactDefaultLimit={6}
+              />
 
               {/* 3. All Financial Investments At A Glance & Profit Deposit Schedule */}
               <View style={styles.fullWidthBox}>
@@ -1400,6 +1423,18 @@ export default function MasterDashboardScreen() {
         onSave={handleUniversalSave}
         onOpenCategorySetup={() => setActiveTab('categories')}
         onOpenVoiceInput={() => setVoiceModalVisible(true)}
+        onOpenSmartScan={() => {
+          setSmartScanInitialTab('scan_image');
+          setSmartScanModalVisible(true);
+        }}
+      />
+
+      {/* Smart Camera/Snapshot OCR, SMS Reader, Multi-Row Sheet & Recurring Hub */}
+      <SmartScanSmsModal
+        visible={smartScanModalVisible}
+        initialTab={smartScanInitialTab}
+        onClose={() => setSmartScanModalVisible(false)}
+        onRecorded={() => reloadAllUserStores()}
       />
 
       {/* PWA Phone Install Modal */}

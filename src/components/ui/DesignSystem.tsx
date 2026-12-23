@@ -7,6 +7,7 @@ import {
   TextInput,
   Modal,
   ViewStyle,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Radius, Spacing } from '../../theme';
@@ -328,6 +329,7 @@ export const DSAmountInput: React.FC<{
 }> = ({ label, value, onChangeValue, placeholder = '0', presets }) => {
   const [showCalc, setShowCalc] = useState(false);
   const [calcExpr, setCalcExpr] = useState('');
+  const [isFocused, setIsFocused] = useState(false);
 
   const numericVal = parseFloat((value || '').replace(/,/g, '')) || 0;
   const formattedDisplay = value ? formatBdtNumber(value) : '';
@@ -401,18 +403,28 @@ export const DSAmountInput: React.FC<{
   };
 
   return (
-    <View style={{ width: '100%', minWidth: 0, maxWidth: '100%' }}>
+    <View style={{ width: '100%', minWidth: 0, maxWidth: '100%', marginBottom: 4 }}>
       {!!label && <Text style={styles.fieldLabel}>{label}</Text>}
 
-      <View style={styles.amountInputWrap}>
+      <View
+        style={[
+          styles.amountInputWrap,
+          isFocused && { borderColor: '#0F172A', borderWidth: 2 },
+        ]}
+      >
         <Text style={styles.takaPrefix}>৳</Text>
         <TextInput
-          style={styles.amountInput}
+          style={[
+            styles.amountInput,
+            Platform.OS === 'web' ? ({ outlineStyle: 'none', outlineWidth: 0 } as any) : null,
+          ]}
           placeholder={placeholder}
           placeholderTextColor="#94A3B8"
           keyboardType="numeric"
           value={formattedDisplay}
           onChangeText={handleTextChange}
+          onFocus={() => setIsFocused(true)}
+          onBlur={() => setIsFocused(false)}
         />
         <TouchableOpacity
           style={[styles.calcToggleBtn, showCalc && styles.calcToggleBtnActive]}
@@ -744,6 +756,8 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     width: '100%',
+    borderWidth: 0,
+    backgroundColor: 'transparent',
     fontSize: 18,
     fontWeight: '800',
     color: '#0F172A',

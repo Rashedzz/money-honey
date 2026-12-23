@@ -32,6 +32,7 @@ import {
   calculateDpsMaturityEstimate,
 } from '../../services/paperAssetsManager';
 import { showToast } from '../shared/GlobalDialogHost';
+import { scanImageSnapshotToDrafts } from '../../services/smartScanOcrService';
 
 export type EntryType =
   | 'expense'
@@ -55,6 +56,7 @@ interface UniversalEntryModalProps {
   onSave: (type: EntryType, data: any) => void;
   onOpenCategorySetup?: () => void;
   onOpenVoiceInput?: () => void;
+  onOpenSmartScan?: () => void;
 }
 
 const POPULAR_BD_BANKS = [
@@ -130,6 +132,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
   onSave,
   onOpenCategorySetup,
   onOpenVoiceInput,
+  onOpenSmartScan,
 }) => {
   const { width } = useWindowDimensions();
   const isMobile = width < 720;
@@ -384,10 +387,27 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
         const file = ev.target?.files?.[0];
         if (!file) return;
         const reader = new FileReader();
-        reader.onload = () => {
+        reader.onload = async () => {
           if (typeof reader.result === 'string') {
             setReceiptImageUri(reader.result);
-            showToast('Receipt photo attached!');
+            showToast('Reading receipt photo via Smart OCR...');
+            try {
+              const ocr = await scanImageSnapshotToDrafts(reader.result);
+              if (ocr.storageThumbUrl) setReceiptImageUri(ocr.storageThumbUrl);
+              const first = ocr.drafts[0];
+              if (first) {
+                if (!title.trim() && first.title) setTitle(first.title);
+                if (!amount.trim() && first.amount > 0) setAmount(String(first.amount));
+                if (first.category) setCategory(first.category);
+                showToast(
+                  first.amount > 0
+                    ? `OCR detected ৳${first.amount.toLocaleString('en-IN')} (${first.title}) — review & tap Save!`
+                    : 'Receipt attached — verify amount & tap Save!'
+                );
+              }
+            } catch (e) {
+              showToast('Receipt photo attached!');
+            }
           }
         };
         reader.readAsDataURL(file);
@@ -792,6 +812,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
   const guide = PLAIN_LANGUAGE_GUIDES[selectedType];
   const rowStyle = isMobile ? styles.oneCol : styles.twoCol;
+  const colStyle = isMobile ? styles.colMobile : styles.col;
 
   const setQuickDate = (preset: 'today' | 'yesterday' | 'first') => {
     const d = new Date();
@@ -879,6 +900,19 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
             </View>
 
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {onOpenSmartScan && (
+                <TouchableOpacity
+                  onPress={() => {
+                    onClose();
+                    onOpenSmartScan();
+                  }}
+                  style={styles.headerVoiceBtn}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="scan-outline" size={15} color="#0F172A" />
+                  <Text style={styles.headerVoiceBtnText}>Scan / SMS</Text>
+                </TouchableOpacity>
+              )}
               {onOpenVoiceInput && (
                 <TouchableOpacity
                   onPress={() => {
@@ -1073,7 +1107,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>INSTITUTION / BANK NAME *</Text>
                     <TextInput
                       style={styles.input}
@@ -1083,7 +1117,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setSavBankName}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>
                       {selectedType === 'fdr'
                         ? 'FDR RECEIPT NO (OPTIONAL)'
@@ -1102,7 +1136,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSAmountInput
                       label={
                         selectedType === 'dps'
@@ -1129,7 +1163,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       }
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>YEARLY PROFIT / INTEREST RATE (%)</Text>
                     <TextInput
                       style={styles.input}
@@ -1144,7 +1178,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 {selectedType === 'dps' && (
                   <View style={rowStyle}>
-                    <View style={styles.col}>
+                    <View style={colStyle}>
                       <Text style={styles.label}>ALREADY DEPOSITED SO FAR (৳)</Text>
                       <TextInput
                         style={styles.input}
@@ -1155,7 +1189,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                         onChangeText={setDpsAlreadyDeposited}
                       />
                     </View>
-                    <View style={styles.col}>
+                    <View style={colStyle}>
                       <Text style={styles.label}>MONTHLY DUE DAY (1–28)</Text>
                       <TextInput
                         style={styles.input}
@@ -1171,7 +1205,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 
                 {selectedType !== 'dps' && (
                   <View style={rowStyle}>
-                    <View style={styles.col}>
+                    <View style={colStyle}>
                       <Text style={styles.label}>GOVT SOURCE TAX (AIT %)</Text>
                       <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                         {['0', '5', '10', '15'].map((tPct) => (
@@ -1196,7 +1230,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       </View>
                     </View>
 
-                    <View style={styles.col}>
+                    <View style={colStyle}>
                       <Text style={styles.label}>PROFIT PAYOUT SCHEDULE</Text>
                       <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
                         {(['Monthly', '3 Months', 'At Maturity'] as const).map((inter) => (
@@ -1258,7 +1292,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSDatePicker
                       label="OPENING / START DATE"
                       value={txDate}
@@ -1272,7 +1306,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       }}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSDatePicker
                       label="MATURITY / CLOSING DATE (AUTO-FILLED)"
                       value={savMaturityDate}
@@ -1451,7 +1485,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 )}
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSAmountInput
                       label="AMOUNT RECEIVED (৳ BDT) *"
                       value={amount}
@@ -1465,7 +1499,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       ]}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>CATEGORY</Text>
                     <TextInput
                       style={styles.input}
@@ -1552,10 +1586,10 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSDatePicker label="DATE" value={txDate} onChange={setTxDate} />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>NOTES (OPTIONAL)</Text>
                     <TextInput
                       style={styles.input}
@@ -1644,7 +1678,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 )}
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSAmountInput
                       label="AMOUNT SPENT (৳ BDT) *"
                       value={amount}
@@ -1659,7 +1693,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       ]}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>CATEGORY</Text>
                     <TextInput
                       style={styles.input}
@@ -1746,10 +1780,10 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSDatePicker label="DATE" value={txDate} onChange={setTxDate} />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>NOTES (OPTIONAL)</Text>
                     <TextInput
                       style={styles.input}
@@ -1908,10 +1942,10 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSDatePicker label="DATE" value={txDate} onChange={setTxDate} />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>NOTE (OPTIONAL)</Text>
                     <TextInput
                       style={styles.input}
@@ -2013,7 +2047,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSAmountInput
                       label="TRANSFER AMOUNT (৳ BDT) *"
                       value={amount}
@@ -2027,7 +2061,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       ]}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>TRANSFER FEE / CHARGE (৳)</Text>
                     <TextInput
                       style={styles.input}
@@ -2041,10 +2075,10 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <DSDatePicker label="DATE" value={txDate} onChange={setTxDate} />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>REFERENCE / NOTE</Text>
                     <TextInput
                       style={styles.input}
@@ -2071,7 +2105,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 />
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>CURRENT MARKET VALUE (৳) *</Text>
                     <TextInput
                       style={styles.input}
@@ -2082,7 +2116,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setAmount}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>MONTHLY RENT / INCOME (৳)</Text>
                     <TextInput
                       style={styles.input}
@@ -2096,7 +2130,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>ASSET TYPE</Text>
                     <View style={styles.sectorChips}>
                       {['Real Estate', 'Land', 'Gold / Jewelry', 'Vehicle'].map((t) => (
@@ -2120,7 +2154,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       ))}
                     </View>
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>YEARLY VALUE GROWTH (%)</Text>
                     <TextInput
                       style={styles.input}
@@ -2148,7 +2182,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 />
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>REMAINING LOAN BALANCE (৳) *</Text>
                     <TextInput
                       style={styles.input}
@@ -2159,7 +2193,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setAmount}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>MONTHLY INSTALLMENT / EMI (৳)</Text>
                     <TextInput
                       style={styles.input}
@@ -2214,7 +2248,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 />
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>CURRENT AVAILABLE BALANCE (৳) *</Text>
                     <TextInput
                       style={styles.input}
@@ -2225,7 +2259,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setAmount}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>ACCOUNT NUMBER (OPTIONAL)</Text>
                     <TextInput
                       style={styles.input}
@@ -2238,7 +2272,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>ACCOUNT TYPE</Text>
                     <TextInput
                       style={styles.input}
@@ -2248,7 +2282,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setCategory}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>ROUTING NUMBER (OPTIONAL)</Text>
                     <TextInput
                       style={styles.input}
@@ -2277,7 +2311,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 />
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>TOTAL COVERAGE AMOUNT (৳) *</Text>
                     <TextInput
                       style={styles.input}
@@ -2288,7 +2322,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setAmount}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>ANNUAL PREMIUM (৳)</Text>
                     <TextInput
                       style={styles.input}
@@ -2325,7 +2359,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 />
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>DATE (YYYY-MM-DD) *</Text>
                     <TextInput
                       style={styles.input}
@@ -2335,7 +2369,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setSubInfo}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>GIFT BUDGET (৳)</Text>
                     <TextInput
                       style={styles.input}
@@ -2390,7 +2424,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>STOCK SYMBOL *</Text>
                     <TextInput
                       style={styles.input}
@@ -2401,7 +2435,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setTitle}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>COMPANY / SECTOR</Text>
                     <TextInput
                       style={styles.input}
@@ -2414,7 +2448,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                 </View>
 
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>NUMBER OF SHARES *</Text>
                     <TextInput
                       style={styles.input}
@@ -2425,7 +2459,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       onChangeText={setSubInfo}
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.label}>BUY PRICE PER SHARE (৳) *</Text>
                     <TextInput
                       style={styles.input}
@@ -2796,12 +2830,16 @@ const styles = StyleSheet.create({
   },
   oneCol: {
     flexDirection: 'column',
-    gap: 4,
+    gap: 10,
     width: '100%',
     minWidth: 0,
   },
   col: {
     flex: 1,
+    minWidth: 0,
+  },
+  colMobile: {
+    width: '100%',
     minWidth: 0,
   },
   accountPillsContainer: {

@@ -141,6 +141,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           font-size: 16px !important;
           min-width: 0 !important;
           max-width: 100%;
+          outline: none !important;
+          box-shadow: none;
+        }
+        input:focus, textarea:focus, select:focus {
+          outline: none !important;
         }
         [role="dialog"], [aria-modal="true"] {
           max-width: 100vw !important;

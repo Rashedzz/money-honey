@@ -541,6 +541,7 @@ export const PaperAssetsScreen: React.FC = () => {
   };
 
   const rowStyle = isMobile ? styles.oneCol : styles.twoCol;
+  const colStyle = isMobile ? styles.colMobile : styles.col;
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={[styles.content, isMobile && { padding: 12, paddingBottom: 110 }]}>
@@ -1239,7 +1240,7 @@ export const PaperAssetsScreen: React.FC = () => {
               </View>
 
               <View style={rowStyle}>
-                <View style={styles.col}>
+                <View style={colStyle}>
                   <Text style={styles.inputLabel}>BANK / INSTITUTION NAME *</Text>
                   <TextInput
                     style={styles.input}
@@ -1249,7 +1250,7 @@ export const PaperAssetsScreen: React.FC = () => {
                     placeholderTextColor="#94A3B8"
                   />
                 </View>
-                <View style={styles.col}>
+                <View style={colStyle}>
                   <Text style={styles.inputLabel}>
                     {assetFormType === 'FDR'
                       ? 'FDR RECEIPT NO (OPTIONAL)'
@@ -1268,7 +1269,7 @@ export const PaperAssetsScreen: React.FC = () => {
               </View>
 
               <View style={rowStyle}>
-                <View style={styles.col}>
+                <View style={colStyle}>
                   <Text style={styles.inputLabel}>
                     {assetFormType === 'DPS'
                       ? 'MONTHLY INSTALLMENT (৳) *'
@@ -1283,7 +1284,7 @@ export const PaperAssetsScreen: React.FC = () => {
                     keyboardType="numeric"
                   />
                 </View>
-                <View style={styles.col}>
+                <View style={colStyle}>
                   <Text style={styles.inputLabel}>YEARLY INTEREST / PROFIT RATE (%)</Text>
                   <TextInput
                     style={styles.input}
@@ -1298,7 +1299,7 @@ export const PaperAssetsScreen: React.FC = () => {
 
               {assetFormType === 'DPS' ? (
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.inputLabel}>ALREADY DEPOSITED SO FAR (৳)</Text>
                     <TextInput
                       style={styles.input}
@@ -1309,7 +1310,7 @@ export const PaperAssetsScreen: React.FC = () => {
                       keyboardType="numeric"
                     />
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.inputLabel}>MONTHLY DEPOSIT DAY (1–28)</Text>
                     <TextInput
                       style={styles.input}
@@ -1323,7 +1324,7 @@ export const PaperAssetsScreen: React.FC = () => {
                 </View>
               ) : (
                 <View style={rowStyle}>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.inputLabel}>SOURCE TAX (AIT %)</Text>
                     <View style={styles.chipRow}>
                       {['0', '5', '10', '15'].map((tx) => (
@@ -1339,7 +1340,7 @@ export const PaperAssetsScreen: React.FC = () => {
                       ))}
                     </View>
                   </View>
-                  <View style={styles.col}>
+                  <View style={colStyle}>
                     <Text style={styles.inputLabel}>PROFIT PAYOUT INTERVAL</Text>
                     <View style={styles.chipRow}>
                       {(['Monthly', '3 Months', 'At Maturity'] as const).map((inter) => (
@@ -1390,7 +1391,7 @@ export const PaperAssetsScreen: React.FC = () => {
               </View>
 
               <View style={rowStyle}>
-                <View style={styles.col}>
+                <View style={colStyle}>
                   <Text style={styles.inputLabel}>OPENING / START DATE</Text>
                   <TextInput
                     style={styles.input}
@@ -1405,7 +1406,7 @@ export const PaperAssetsScreen: React.FC = () => {
                     placeholderTextColor="#94A3B8"
                   />
                 </View>
-                <View style={styles.col}>
+                <View style={colStyle}>
                   <Text style={styles.inputLabel}>MATURITY DATE (AUTO-CALCULATED)</Text>
                   <TextInput
                     style={styles.input}
@@ -2176,12 +2177,16 @@ const styles = StyleSheet.create({
   },
   oneCol: {
     flexDirection: 'column',
-    gap: 4,
+    gap: 10,
     width: '100%',
     minWidth: 0,
   },
   col: {
     flex: 1,
+    minWidth: 0,
+  },
+  colMobile: {
+    width: '100%',
     minWidth: 0,
   },
   chipRow: {

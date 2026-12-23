@@ -24,6 +24,11 @@ import {
 import { showToast } from '../shared/GlobalDialogHost';
 import { FirebaseSyncService } from '../../services/firebaseSync';
 import { useAuth } from '../../auth/AuthContext';
+import { SmartScanSmsModal, SmartInputTab } from '../modals/SmartScanSmsModal';
+import {
+  RecurringEntryService,
+  RecurringRuleItem,
+} from '../../services/recurringAndBatchEntryService';
 
 interface QuickSmartEntryCardProps {
   defaultKind?: 'expense' | 'income';
@@ -58,6 +63,12 @@ export const QuickSmartEntryCard: React.FC<QuickSmartEntryCardProps> = ({
   const [kind, setKind] = useState<'expense' | 'income'>(defaultKind);
   const [rawTitle, setRawTitle] = useState('');
   const [amountText, setAmountText] = useState('');
+  const [amtFocused, setAmtFocused] = useState(false);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [scanModalTab, setScanModalTab] = useState<SmartInputTab>('scan_image');
+  const [dueRecurring, setDueRecurring] = useState<RecurringRuleItem[]>(() =>
+    RecurringEntryService.getDueThisMonthRules()
+  );
   const [manualCategory, setManualCategory] = useState<string | null>(null);
   const [selectedAccountId, setSelectedAccountId] = useState<string>(CASH_IN_HAND_ID);
   const [dateIso, setDateIso] = useState<string>(() => new Date().toISOString().slice(0, 10));
@@ -74,6 +85,7 @@ export const QuickSmartEntryCard: React.FC<QuickSmartEntryCardProps> = ({
     const sync = () => {
       const accs = TransactionManager.getAccountsWithCash();
       setAccounts(accs);
+      setDueRecurring(RecurringEntryService.getDueThisMonthRules());
       setCategories(
         kind === 'expense'
           ? CategoryManager.getExpenseCategories()
@@ -256,16 +268,114 @@ export const QuickSmartEntryCard: React.FC<QuickSmartEntryCardProps> = ({
               Yesterday
             </Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.dateChip, { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' }]}
+            onPress={() => {
+              setScanModalTab('scan_image');
+              setScanModalOpen(true);
+            }}
+          >
+            <Text style={[styles.dateChipText, { color: '#1D4ED8', fontWeight: '800' }]}>
+              📷 Scan / Snapshot
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.dateChip, { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }]}
+            onPress={() => {
+              setScanModalTab('read_sms');
+              setScanModalOpen(true);
+            }}
+          >
+            <Text style={[styles.dateChipText, { color: '#15803D', fontWeight: '800' }]}>
+              💬 Read SMS
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.dateChip}
+            onPress={() => {
+              setScanModalTab('batch_sheet');
+              setScanModalOpen(true);
+            }}
+          >
+            <Text style={styles.dateChipText}>⚡ Batch / Recurring</Text>
+          </TouchableOpacity>
           {onOpenFullModal && (
             <TouchableOpacity
               style={styles.dateChip}
               onPress={() => onOpenFullModal(kind)}
             >
-              <Text style={styles.dateChipText}>Split / Receipt →</Text>
+              <Text style={styles.dateChipText}>Split →</Text>
             </TouchableOpacity>
           )}
         </View>
       </View>
+
+      {/* Due Monthly Recurring Reminder Strip */}
+      {dueRecurring.length > 0 && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            backgroundColor: '#FFFBEB',
+            borderWidth: 1,
+            borderColor: '#FDE68A',
+            borderRadius: Radius.md,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            marginBottom: 10,
+          }}
+        >
+          <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#92400E', flex: 1 }}>
+            🔁 {dueRecurring.length} Monthly Recurring Item(s) Due: "{dueRecurring[0].title}" ({dueRecurring[0].kind === 'income' ? '+' : '−'}৳{dueRecurring[0].amount.toLocaleString('en-IN')})
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#0F172A',
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: Radius.sm,
+              }}
+              onPress={() => {
+                const res = RecurringEntryService.postRuleNow(
+                  dueRecurring[0].id,
+                  user?.id || undefined
+                );
+                if (res.success) {
+                  showToast(res.message);
+                  setDueRecurring(RecurringEntryService.getDueThisMonthRules());
+                  onSaved?.();
+                }
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>
+                ✓ Post Now
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#CBD5E1',
+                paddingHorizontal: 8,
+                paddingVertical: 5,
+                borderRadius: Radius.sm,
+              }}
+              onPress={() => {
+                setScanModalTab('recurring');
+                setScanModalOpen(true);
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>
+                Manage
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       {/* 1-Tap Instant Templates */}
       <View style={styles.presetRow}>
@@ -286,7 +396,7 @@ export const QuickSmartEntryCard: React.FC<QuickSmartEntryCardProps> = ({
 
       {/* Main 2-Field Easy Input Row */}
       <View style={[styles.inputsRow, isMobile && { flexDirection: 'column' }]}>
-        <View style={{ flex: 1.5, minWidth: 0 }}>
+        <View style={{ width: isMobile ? '100%' : undefined, flex: isMobile ? undefined : 1.5, minWidth: 0 }}>
           <Text style={styles.fieldLabel}>
             WHAT FOR? (SMART AUTO-CATEGORY AS YOU TYPE)
           </Text>
@@ -307,12 +417,12 @@ export const QuickSmartEntryCard: React.FC<QuickSmartEntryCardProps> = ({
           />
         </View>
 
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ width: isMobile ? '100%' : undefined, flex: isMobile ? undefined : 1, minWidth: 0 }}>
           <Text style={styles.fieldLabel}>AMOUNT (৳)</Text>
-          <View style={styles.amtBox}>
+          <View style={[styles.amtBox, amtFocused && { borderColor: '#0F172A', borderWidth: 2 }]}>
             <Text style={styles.takaSign}>৳</Text>
             <TextInput
-              style={styles.amtInput}
+              style={[styles.amtInput, { outlineStyle: 'none' } as any]}
               placeholder={
                 inlineParsed.extractedAmount
                   ? String(inlineParsed.extractedAmount)
@@ -322,6 +432,8 @@ export const QuickSmartEntryCard: React.FC<QuickSmartEntryCardProps> = ({
               keyboardType="numeric"
               value={amountText}
               onChangeText={(v) => setAmountText(v.replace(/[^0-9.]/g, ''))}
+              onFocus={() => setAmtFocused(true)}
+              onBlur={() => setAmtFocused(false)}
               onSubmitEditing={handleQuickSave}
             />
           </View>
@@ -415,6 +527,19 @@ export const QuickSmartEntryCard: React.FC<QuickSmartEntryCardProps> = ({
           </Text>
         </TouchableOpacity>
       </View>
+
+      <SmartScanSmsModal
+        visible={scanModalOpen}
+        initialTab={scanModalTab}
+        onClose={() => {
+          setScanModalOpen(false);
+          setDueRecurring(RecurringEntryService.getDueThisMonthRules());
+        }}
+        onRecorded={() => {
+          setDueRecurring(RecurringEntryService.getDueThisMonthRules());
+          onSaved?.();
+        }}
+      />
     </GlassCard>
   );
 };
@@ -543,6 +668,8 @@ const styles = StyleSheet.create({
   amtInput: {
     flex: 1,
     minWidth: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
     fontSize: 18,
     fontWeight: '800',
     color: '#0F172A',

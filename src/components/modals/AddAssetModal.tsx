@@ -127,6 +127,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   };
 
   const rowStyle = isMobile ? styles.oneCol : styles.row;
+  const colStyle = isMobile ? styles.colMobile : styles.col;
 
   return (
     <Modal visible={visible} transparent animationType={isMobile ? 'slide' : 'fade'} onRequestClose={onClose}>
@@ -193,7 +194,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
 
             {/* Current Valuation & Monthly Income Row */}
             <View style={rowStyle}>
-              <View style={styles.col}>
+              <View style={colStyle}>
                 <Text style={styles.label}>CURRENT VALUATION (৳) *</Text>
                 <TextInput
                   style={styles.input}
@@ -204,7 +205,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                   onChangeText={setCurrentValuation}
                 />
               </View>
-              <View style={styles.col}>
+              <View style={colStyle}>
                 <Text style={styles.label}>MONTHLY RENTAL / INCOME (৳)</Text>
                 <TextInput
                   style={styles.input}
@@ -220,7 +221,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             {/* UoM & Quantity */}
             <Text style={styles.label}>QUANTITY & UNIT OF MEASURE (OPTIONAL)</Text>
             <View style={rowStyle}>
-              <View style={styles.col}>
+              <View style={colStyle}>
                 <TextInput
                   style={styles.input}
                   placeholder="Quantity (e.g. 5)"
@@ -230,7 +231,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                   onChangeText={setQuantity}
                 />
               </View>
-              <View style={styles.col}>
+              <View style={colStyle}>
                 <View style={styles.chipsWrap}>
                   {DEFAULT_UOMS.map((u) => (
                     <TouchableOpacity
@@ -413,12 +414,16 @@ const styles = StyleSheet.create({
   },
   oneCol: {
     flexDirection: 'column',
-    gap: 4,
+    gap: 10,
     width: '100%',
     minWidth: 0,
   },
   col: {
     flex: 1,
+    minWidth: 0,
+  },
+  colMobile: {
+    width: '100%',
     minWidth: 0,
   },
   hintBox: {

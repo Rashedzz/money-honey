@@ -805,6 +805,336 @@ export class TransactionManager {
   }
 
   /**
+   * UPDATE EXPENSE (Atomic Double-Entry Balance Adjustment)
+   * Refunds old amount to old account and deducts updated amount from new/selected account.
+   */
+  public static updateExpense(
+    expenseId: string,
+    updates: {
+      title?: string;
+      amount?: number;
+      category?: string;
+      accountId?: string;
+      date?: string;
+      notes?: string;
+      receiptImageUri?: string;
+    },
+    userId?: string
+  ): { success: boolean; message: string; expense?: ExpenseItem } {
+    const expenses = this.getStoredExpenses();
+    const oldExp = expenses.find((e) => e.id === expenseId);
+    if (!oldExp) {
+      return { success: false, message: 'Expense entry not found.' };
+    }
+
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
+    const accounts = this.getAccountsWithCash();
+
+    // Resolve old account (by accountId or paymentMethod name fallback)
+    const oldAcc =
+      accounts.find((a) => a.id === oldExp.accountId) ||
+      accounts.find(
+        (a) =>
+          oldExp.paymentMethod &&
+          a.bankName.toLowerCase() === oldExp.paymentMethod.toLowerCase()
+      ) ||
+      this.getCashInHandAccount();
+
+    const newAmount =
+      updates.amount !== undefined && updates.amount > 0
+        ? updates.amount
+        : oldExp.amount;
+    const newAccountId = updates.accountId || oldAcc.id;
+    const newAcc =
+      accounts.find((a) => a.id === newAccountId) || this.getCashInHandAccount();
+
+    // Step 1: Refund old amount to oldAcc, Step 2: Deduct newAmount from newAcc
+    const updatedAccounts = accounts.map((a) => {
+      let bal = a.currentBalance || 0;
+      if (a.id === oldAcc.id) {
+        bal += Number(oldExp.amount) || 0;
+      }
+      if (a.id === newAcc.id) {
+        bal = Math.max(0, bal - newAmount);
+      }
+      return bal !== a.currentBalance ? { ...a, currentBalance: bal } : a;
+    });
+
+    const updatedExp: ExpenseItem = {
+      ...oldExp,
+      title: updates.title !== undefined ? updates.title.trim() || oldExp.title : oldExp.title,
+      amount: newAmount,
+      category: updates.category !== undefined ? updates.category : oldExp.category,
+      accountId: newAcc.id,
+      paymentMethod: newAcc.bankName,
+      date: updates.date !== undefined ? updates.date : oldExp.date,
+      notes: updates.notes !== undefined ? updates.notes : oldExp.notes,
+      receiptImageUri:
+        updates.receiptImageUri !== undefined
+          ? updates.receiptImageUri
+          : oldExp.receiptImageUri,
+    };
+
+    const updatedExpenses = expenses.map((e) => (e.id === expenseId ? updatedExp : e));
+    this.saveAccounts(updatedAccounts, userId);
+    this.saveExpenses(updatedExpenses, userId);
+
+    AuditUndoService.recordAction({
+      actionType: 'EXPENSE_UPDATED',
+      summary: `Edited expense "${updatedExp.title}" (৳${newAmount.toLocaleString('en-IN')})`,
+      amount: newAmount,
+      beforeSnapshot,
+    });
+
+    return {
+      success: true,
+      message: `Expense updated: "${updatedExp.title}" (৳${newAmount.toLocaleString('en-IN')} via ${newAcc.bankName})`,
+      expense: updatedExp,
+    };
+  }
+
+  /**
+   * REVERSE EXPENSE (1-Tap Mistake Reversal & Full Balance Refund)
+   * Immediately returns the spent Taka back into the source Bank or Cash in Hand account.
+   */
+  public static reverseExpense(
+    expenseId: string,
+    userId?: string
+  ): { success: boolean; message: string; refundedAmount: number; accountName: string } {
+    const expenses = this.getStoredExpenses();
+    const target = expenses.find((e) => e.id === expenseId);
+    if (!target) {
+      return {
+        success: false,
+        message: 'Expense entry not found.',
+        refundedAmount: 0,
+        accountName: '',
+      };
+    }
+
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
+    const accounts = this.getAccountsWithCash();
+    const matchedAcc =
+      accounts.find((a) => a.id === target.accountId) ||
+      accounts.find(
+        (a) =>
+          target.paymentMethod &&
+          a.bankName.toLowerCase() === target.paymentMethod.toLowerCase()
+      ) ||
+      this.getCashInHandAccount();
+
+    const amt = Number(target.amount) || 0;
+    const updatedAccounts = accounts.map((a) =>
+      a.id === matchedAcc.id
+        ? { ...a, currentBalance: (a.currentBalance || 0) + amt }
+        : a
+    );
+    const updatedExpenses = expenses.filter((e) => e.id !== expenseId);
+
+    this.saveAccounts(updatedAccounts, userId);
+    this.saveExpenses(updatedExpenses, userId);
+
+    AuditUndoService.recordAction({
+      actionType: 'EXPENSE_REVERSED',
+      summary: `Reversed expense "${target.title}" (+৳${amt.toLocaleString('en-IN')} returned to ${matchedAcc.bankName})`,
+      amount: amt,
+      beforeSnapshot,
+    });
+
+    return {
+      success: true,
+      refundedAmount: amt,
+      accountName: matchedAcc.bankName,
+      message: `Reversed "${target.title}" — +৳${amt.toLocaleString('en-IN')} returned to ${matchedAcc.bankName}`,
+    };
+  }
+
+  /**
+   * UPDATE INCOME (Atomic Double-Entry Balance Adjustment)
+   * Deducts old credited amount from old account and credits updated amount to new/selected account.
+   */
+  public static updateIncome(
+    incomeId: string,
+    updates: {
+      title?: string;
+      amount?: number;
+      category?: string;
+      accountId?: string;
+      date?: string;
+      notes?: string;
+      receiptImageUri?: string;
+    },
+    userId?: string
+  ): { success: boolean; message: string; income?: IncomeItem } {
+    const incomes = this.getStoredIncomes();
+    const oldInc = incomes.find((i) => i.id === incomeId);
+    if (!oldInc) {
+      return { success: false, message: 'Income entry not found.' };
+    }
+
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
+    const accounts = this.getAccountsWithCash();
+    const oldAcc =
+      accounts.find((a) => a.id === oldInc.accountId) ||
+      accounts.find(
+        (a) =>
+          oldInc.destinationAccount &&
+          a.bankName.toLowerCase() === oldInc.destinationAccount.toLowerCase()
+      ) ||
+      this.getCashInHandAccount();
+
+    const newAmount =
+      updates.amount !== undefined && updates.amount > 0
+        ? updates.amount
+        : oldInc.amount;
+    const newAccountId = updates.accountId || oldAcc.id;
+    const newAcc =
+      accounts.find((a) => a.id === newAccountId) || this.getCashInHandAccount();
+
+    const updatedAccounts = accounts.map((a) => {
+      let bal = a.currentBalance || 0;
+      if (a.id === oldAcc.id) {
+        bal = Math.max(0, bal - (Number(oldInc.amount) || 0));
+      }
+      if (a.id === newAcc.id) {
+        bal += newAmount;
+      }
+      return bal !== a.currentBalance ? { ...a, currentBalance: bal } : a;
+    });
+
+    const updatedInc: IncomeItem = {
+      ...oldInc,
+      title: updates.title !== undefined ? updates.title.trim() || oldInc.title : oldInc.title,
+      amount: newAmount,
+      category: updates.category !== undefined ? updates.category : oldInc.category,
+      accountId: newAcc.id,
+      destinationAccount: newAcc.bankName,
+      date: updates.date !== undefined ? updates.date : oldInc.date,
+      notes: updates.notes !== undefined ? updates.notes : oldInc.notes,
+      receiptImageUri:
+        updates.receiptImageUri !== undefined
+          ? updates.receiptImageUri
+          : oldInc.receiptImageUri,
+    };
+
+    const updatedIncomes = incomes.map((i) => (i.id === incomeId ? updatedInc : i));
+    this.saveAccounts(updatedAccounts, userId);
+    this.saveIncomes(updatedIncomes, userId);
+
+    AuditUndoService.recordAction({
+      actionType: 'INCOME_UPDATED',
+      summary: `Edited income "${updatedInc.title}" (+৳${newAmount.toLocaleString('en-IN')})`,
+      amount: newAmount,
+      beforeSnapshot,
+    });
+
+    return {
+      success: true,
+      message: `Income updated: "${updatedInc.title}" (+৳${newAmount.toLocaleString('en-IN')} in ${newAcc.bankName})`,
+      income: updatedInc,
+    };
+  }
+
+  /**
+   * REVERSE INCOME (1-Tap Mistake Reversal & Balance Deduction)
+   * Deducts mistaken income credit from the destination Bank or Cash in Hand account.
+   */
+  public static reverseIncome(
+    incomeId: string,
+    userId?: string
+  ): { success: boolean; message: string; reversedAmount: number; accountName: string } {
+    const incomes = this.getStoredIncomes();
+    const target = incomes.find((i) => i.id === incomeId);
+    if (!target) {
+      return {
+        success: false,
+        message: 'Income entry not found.',
+        reversedAmount: 0,
+        accountName: '',
+      };
+    }
+
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
+    const accounts = this.getAccountsWithCash();
+    const matchedAcc =
+      accounts.find((a) => a.id === target.accountId) ||
+      accounts.find(
+        (a) =>
+          target.destinationAccount &&
+          a.bankName.toLowerCase() === target.destinationAccount.toLowerCase()
+      ) ||
+      this.getCashInHandAccount();
+
+    const amt = Number(target.amount) || 0;
+    const updatedAccounts = accounts.map((a) =>
+      a.id === matchedAcc.id
+        ? { ...a, currentBalance: Math.max(0, (a.currentBalance || 0) - amt) }
+        : a
+    );
+    const updatedIncomes = incomes.filter((i) => i.id !== incomeId);
+
+    this.saveAccounts(updatedAccounts, userId);
+    this.saveIncomes(updatedIncomes, userId);
+
+    AuditUndoService.recordAction({
+      actionType: 'INCOME_REVERSED',
+      summary: `Reversed income "${target.title}" (−৳${amt.toLocaleString('en-IN')} removed from ${matchedAcc.bankName})`,
+      amount: amt,
+      beforeSnapshot,
+    });
+
+    return {
+      success: true,
+      reversedAmount: amt,
+      accountName: matchedAcc.bankName,
+      message: `Reversed "${target.title}" — ৳${amt.toLocaleString('en-IN')} deducted from ${matchedAcc.bankName}`,
+    };
+  }
+
+  /**
+   * REVERSE TRANSFER / CASH WITHDRAWAL
+   */
+  public static reverseTransfer(
+    transferId: string,
+    userId?: string
+  ): { success: boolean; message: string } {
+    const transfers = this.getStoredTransfers();
+    const target = transfers.find((t) => t.id === transferId);
+    if (!target) {
+      return { success: false, message: 'Transfer record not found.' };
+    }
+
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
+    const accounts = this.getAccountsWithCash();
+    const amt = Number(target.amount) || 0;
+    const fee = Number(target.fee) || 0;
+
+    const updatedAccounts = accounts.map((a) => {
+      let bal = a.currentBalance || 0;
+      if (a.id === target.fromAccountId) bal += amt + fee;
+      if (a.id === target.toAccountId) bal = Math.max(0, bal - amt);
+      return bal !== a.currentBalance ? { ...a, currentBalance: bal } : a;
+    });
+
+    const updatedTransfers = transfers.filter((t) => t.id !== transferId);
+    this.saveTransfers(updatedTransfers, userId);
+    this.saveAccounts(updatedAccounts, userId);
+    notifyBalanceChanged();
+
+    AuditUndoService.recordAction({
+      actionType: 'TRANSFER_REVERSED',
+      summary: `Reversed ${target.type} (৳${amt.toLocaleString('en-IN')} returned to ${target.fromAccountName})`,
+      amount: amt,
+      beforeSnapshot,
+    });
+
+    return {
+      success: true,
+      message: `Reversed ${target.type}: ৳${amt.toLocaleString('en-IN')} returned to ${target.fromAccountName}`,
+    };
+  }
+
+  /**
    * Retrieves all chronological debit and credit transactions for a specific account (Bank or Cash in Hand)
    */
   public static getAccountTransactions(accountId: string): AccountTransactionRecord[] {
