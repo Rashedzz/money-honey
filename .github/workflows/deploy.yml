@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -16,14 +17,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy-pwa:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -43,13 +44,34 @@ jobs:
         run: |
           touch dist/.nojekyll
           if [ -f dist/index.html ]; then cp dist/index.html dist/404.html; fi
-          cp -r public/* dist/
+          if [ -d public ]; then cp -r public/* dist/ || true; fi
           node -e "const fs=require('fs'); if (fs.existsSync('dist/manifest.json')) { const m=JSON.parse(fs.readFileSync('dist/manifest.json')); m.start_url='/money-honey/'; m.scope='/money-honey/'; m.id='/money-honey/'; fs.writeFileSync('dist/manifest.json', JSON.stringify(m,null,2)); }"
+          test -f dist/index.html
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
-          path: dist
+          path: ./dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Verify Pages artifact is indexed by GitHub API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            COUNT=$(gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "github-pages")] | length' 2>/dev/null || echo "0")
+            echo "Attempt $i: found $COUNT github-pages artifact(s)"
+            if [ "$COUNT" -ge 1 ]; then
+              break
+            fi
+            sleep 4
+          done
 
       - name: Deploy to GitHub Pages
         id: deployment
