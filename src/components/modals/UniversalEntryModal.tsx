@@ -33,6 +33,7 @@ import {
 } from '../../services/paperAssetsManager';
 import { showToast } from '../shared/GlobalDialogHost';
 import { scanImageSnapshotToDrafts } from '../../services/smartScanOcrService';
+import { useAuth } from '../../auth/AuthContext';
 
 export type EntryType =
   | 'expense'
@@ -136,6 +137,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
 }) => {
   const { width } = useWindowDimensions();
   const isMobile = width < 720;
+  const { user } = useAuth();
 
   const [selectedType, setSelectedType] = useState<EntryType>(initialType);
   const [formError, setFormError] = useState<string>('');
@@ -618,6 +620,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
             notes: subInfo.trim() || 'Split transaction',
             receiptImageUri: receiptImageUri || undefined,
             splitGroupId,
+            userId: user?.id,
           });
           lastExp = res.expense;
         }
@@ -634,6 +637,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
           linkedAssetId: extraField.trim() || undefined,
           notes: subInfo.trim() || undefined,
           receiptImageUri: receiptImageUri || undefined,
+          userId: user?.id,
         });
         payload = res.expense;
         showToast(`Expense recorded: ৳${parsedAmount.toLocaleString('en-IN')}`);
@@ -656,6 +660,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
         date: txDate || new Date().toISOString().split('T')[0],
         notes: subInfo.trim() || undefined,
         receiptImageUri: receiptImageUri || undefined,
+        userId: user?.id,
       });
       payload = res.income;
       showToast(`Income added: +৳${parsedAmount.toLocaleString('en-IN')}`);
@@ -667,6 +672,7 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
         amount: parsedAmount,
         date: txDate || new Date().toISOString().split('T')[0],
         notes: subInfo.trim() || 'ATM Cash Withdrawal',
+        userId: user?.id,
       });
       if (!res.success) {
         setFormError(res.message);
@@ -676,8 +682,8 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
       showToast(`Withdrew ৳${parsedAmount.toLocaleString('en-IN')} to Cash in Hand`);
     } else if (selectedType === 'transfer') {
       const effectiveFrom = fromAccountId || accounts[0]?.id || '';
-      const effectiveTo = toAccountId || accounts[1]?.id || '';
-      if (effectiveFrom === effectiveTo) {
+      const effectiveTo = toAccountId || accounts.find((a) => a.id !== effectiveFrom)?.id || '';
+      if (!effectiveFrom || !effectiveTo || effectiveFrom === effectiveTo) {
         setFormError('Please select two different accounts for transfer.');
         return;
       }
@@ -685,16 +691,17 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
         fromAccountId: effectiveFrom,
         toAccountId: effectiveTo,
         amount: parsedAmount,
-        fee: parseFloat(extraField) || 0,
+        fee: parseFloat(extraField.replace(/,/g, '')) || 0,
         date: txDate || new Date().toISOString().split('T')[0],
         notes: subInfo.trim() || 'Account Transfer',
+        userId: user?.id,
       });
       if (!res.success) {
         setFormError(res.message);
         return;
       }
       payload = res.record;
-      showToast(`Transferred ৳${parsedAmount.toLocaleString('en-IN')}`);
+      showToast(res.message);
     } else if (selectedType === 'asset') {
       payload = {
         id: `AST-${Math.floor(100 + Math.random() * 900)}`,
@@ -1925,21 +1932,63 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                   ]}
                 />
 
-                <View style={styles.previewCard}>
-                  <Text style={styles.previewHeading}>DESTINATION: CASH IN HAND WALLET</Text>
-                  <Text style={styles.previewPlainSentence}>
-                    Current Cash in Hand:{' '}
-                    <Text style={{ fontWeight: '800' }}>
-                      ৳{' '}
-                      {(
-                        accounts.find(
-                          (a) => a.accountType === 'Physical Cash' || a.id === CASH_IN_HAND_ID
-                        )?.currentBalance || 0
-                      ).toLocaleString('en-IN')}
-                    </Text>
-                    . Withdrawn cash is added directly to your Cash wallet.
-                  </Text>
-                </View>
+                {(() => {
+                  const srcBank =
+                    accounts.find((a) => a.id === fromBankId) ||
+                    accounts.find((a) => a.accountType !== 'Physical Cash' && a.id !== CASH_IN_HAND_ID);
+                  const cashAcc = accounts.find(
+                    (a) => a.accountType === 'Physical Cash' || a.id === CASH_IN_HAND_ID
+                  );
+                  const amtNum = parseFloat(amount.replace(/,/g, '')) || 0;
+                  const srcBefore = Number(srcBank?.currentBalance) || 0;
+                  const cashBefore = Number(cashAcc?.currentBalance) || 0;
+                  const isOverdraft = srcBank ? amtNum > srcBefore : false;
+                  return (
+                    <View
+                      style={[
+                        styles.previewCard,
+                        isOverdraft && { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.previewHeading,
+                          isOverdraft && { color: '#DC2626' },
+                        ]}
+                      >
+                        {isOverdraft
+                          ? '⚠️ INSUFFICIENT BALANCE IN SOURCE BANK'
+                          : 'DESTINATION: CASH IN HAND WALLET (DOUBLE-ENTRY CHECK)'}
+                      </Text>
+                      {srcBank && (
+                        <Text style={styles.previewPlainSentence}>
+                          {srcBank.bankName}:{' '}
+                          <Text style={{ fontWeight: '800' }}>৳{srcBefore.toLocaleString('en-IN')}</Text> →{' '}
+                          <Text style={{ fontWeight: '800', color: isOverdraft ? '#DC2626' : '#0F172A' }}>
+                            ৳{(srcBefore - amtNum).toLocaleString('en-IN')}
+                          </Text>
+                        </Text>
+                      )}
+                      <Text style={styles.previewPlainSentence}>
+                        Cash in Hand:{' '}
+                        <Text style={{ fontWeight: '800' }}>৳{cashBefore.toLocaleString('en-IN')}</Text> →{' '}
+                        <Text style={{ fontWeight: '800', color: '#16A34A' }}>
+                          ৳{(cashBefore + amtNum).toLocaleString('en-IN')}
+                        </Text>
+                      </Text>
+                      <Text
+                        style={[
+                          styles.previewPlainSentence,
+                          { marginTop: 4, fontWeight: '700', color: isOverdraft ? '#B91C1C' : '#0F766E' },
+                        ]}
+                      >
+                        {isOverdraft
+                          ? `Available in ${srcBank?.bankName} is ৳${srcBefore.toLocaleString('en-IN')}. Lower withdrawal amount first.`
+                          : 'Total Liquid Money stays Unchanged ✓'}
+                      </Text>
+                    </View>
+                  );
+                })()}
 
                 <View style={rowStyle}>
                   <View style={colStyle}>
@@ -1972,7 +2021,13 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                       <TouchableOpacity
                         key={acc.id}
                         style={[styles.accountPill, isSelected && styles.accountPillSelected]}
-                        onPress={() => setFromAccountId(acc.id)}
+                        onPress={() => {
+                          setFromAccountId(acc.id);
+                          if (toAccountId === acc.id) {
+                            const nextDest = accounts.find((a) => a.id !== acc.id);
+                            setToAccountId(nextDest ? nextDest.id : '');
+                          }
+                        }}
                         activeOpacity={0.8}
                       >
                         <Ionicons
@@ -2073,6 +2128,77 @@ export const UniversalEntryModal: React.FC<UniversalEntryModalProps> = ({
                     />
                   </View>
                 </View>
+
+                {/* Live Double-Entry Balance Preview */}
+                {(() => {
+                  const srcAcc = accounts.find((a) => a.id === (fromAccountId || accounts[0]?.id));
+                  const dstAcc = accounts.find(
+                    (a) => a.id === (toAccountId || accounts.find((x) => x.id !== srcAcc?.id)?.id)
+                  );
+                  if (!srcAcc || !dstAcc) return null;
+                  const amtNum = parseFloat(amount.replace(/,/g, '')) || 0;
+                  const feeNum = parseFloat(extraField.replace(/,/g, '')) || 0;
+                  const totalDed = amtNum + feeNum;
+                  const srcBefore = Number(srcAcc.currentBalance) || 0;
+                  const dstBefore = Number(dstAcc.currentBalance) || 0;
+                  const isOverdraft = totalDed > srcBefore;
+                  const totalBefore = accounts.reduce((s, a) => s + (Number(a.currentBalance) || 0), 0);
+                  const totalAfter = totalBefore - feeNum;
+                  return (
+                    <View
+                      style={[
+                        styles.previewCard,
+                        isOverdraft && { backgroundColor: '#FEF2F2', borderColor: '#FCA5A5' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.previewHeading,
+                          isOverdraft && { color: '#DC2626' },
+                        ]}
+                      >
+                        {isOverdraft
+                          ? '⚠️ INSUFFICIENT BALANCE IN SOURCE ACCOUNT'
+                          : 'LIVE BALANCE IMPACT (DOUBLE-ENTRY CHECK)'}
+                      </Text>
+                      <Text style={styles.previewPlainSentence}>
+                        {srcAcc.bankName}:{' '}
+                        <Text style={{ fontWeight: '800' }}>
+                          ৳{srcBefore.toLocaleString('en-IN')}
+                        </Text>{' '}
+                        →{' '}
+                        <Text
+                          style={{
+                            fontWeight: '800',
+                            color: isOverdraft ? '#DC2626' : '#0F172A',
+                          }}
+                        >
+                          ৳{(srcBefore - totalDed).toLocaleString('en-IN')}
+                        </Text>
+                      </Text>
+                      <Text style={styles.previewPlainSentence}>
+                        {dstAcc.bankName}:{' '}
+                        <Text style={{ fontWeight: '800' }}>
+                          ৳{dstBefore.toLocaleString('en-IN')}
+                        </Text>{' '}
+                        →{' '}
+                        <Text style={{ fontWeight: '800', color: '#16A34A' }}>
+                          ৳{(dstBefore + amtNum).toLocaleString('en-IN')}
+                        </Text>
+                      </Text>
+                      <Text
+                        style={[
+                          styles.previewPlainSentence,
+                          { marginTop: 4, fontWeight: '700', color: isOverdraft ? '#B91C1C' : '#0F766E' },
+                        ]}
+                      >
+                        {isOverdraft
+                          ? `Available in ${srcAcc.bankName} is ৳${srcBefore.toLocaleString('en-IN')}. Lower transfer amount or update ${srcAcc.bankName}'s balance first.`
+                          : `Total Liquid Money: ৳${totalBefore.toLocaleString('en-IN')} → ৳${totalAfter.toLocaleString('en-IN')} (${feeNum > 0 ? `-৳${feeNum.toLocaleString('en-IN')} fee` : 'Unchanged ✓'})`}
+                      </Text>
+                    </View>
+                  );
+                })()}
 
                 <View style={rowStyle}>
                   <View style={colStyle}>

@@ -10,6 +10,7 @@
  */
 
 import { FirebaseSyncService } from './firebaseSync';
+import { markLocalCategoryUpdated } from './firebaseRest';
 import { AuditUndoService } from './auditUndoService';
 
 export interface BankAccountItem {
@@ -174,15 +175,32 @@ export class TransactionManager {
   }
 
   /**
-   * Saves accounts list to storage, vault backup, and triggers cloud sync
+   * Saves accounts list to storage, vault backup, timestamps local edit, and triggers cloud sync
    */
   public static saveAccounts(accounts: BankAccountItem[], userId?: string): void {
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(accounts));
-        window.localStorage.setItem('mh_user_bank_accounts_vault_backup', JSON.stringify(accounts));
+      // Deduplicate by account id (keeping first occurrence) and normalize numeric balances
+      const seen = new Set<string>();
+      const normalized: BankAccountItem[] = [];
+      for (const acc of accounts) {
+        if (!acc || !acc.id || seen.has(acc.id)) continue;
+        seen.add(acc.id);
+        const numBal = Number(acc.currentBalance);
+        normalized.push({
+          ...acc,
+          currentBalance: isNaN(numBal) ? 0 : Math.max(0, numBal),
+        });
       }
-      FirebaseSyncService.pushCategory(userId, 'bank_accounts', accounts);
+
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(normalized));
+        window.localStorage.setItem('mh_user_bank_accounts_vault_backup', JSON.stringify(normalized));
+        if (normalized.length > 0) {
+          window.localStorage.setItem('mh_owner_accounts_seeded', 'true');
+        }
+      }
+      markLocalCategoryUpdated('bank_accounts');
+      FirebaseSyncService.pushCategory(userId, 'bank_accounts', normalized);
       notifyBalanceChanged();
     } catch (e) {}
   }
@@ -207,10 +225,20 @@ export class TransactionManager {
   /**
    * Returns accounts for the current user.
    * For new/other users, only a ৳0 Cash in Hand wallet is provided until they add their own banks.
-   * For owner 'rashed01', preserves authentic Cash in Hand and Sonali Bank PLC accounts.
+   * For owner 'rashed', preserves user-edited balances faithfully (including ৳0 balances after transfers or manual edits!)
+   * and ONLY seeds default accounts on first-ever empty vault initialization.
    */
   public static getAccountsWithCash(): BankAccountItem[] {
-    let list = this.getRawAccounts();
+    let rawList = this.getRawAccounts();
+    // Deduplicate by id if any duplicate entries ever existed
+    const seen = new Set<string>();
+    let list: BankAccountItem[] = [];
+    for (const a of rawList) {
+      if (!a || !a.id || seen.has(a.id)) continue;
+      seen.add(a.id);
+      list.push(a);
+    }
+
     const isOwner = this.isOwnerAccountSession();
 
     if (!isOwner) {
@@ -233,14 +261,15 @@ export class TransactionManager {
       return list;
     }
 
-    // Owner ('rashed01') session: check vault backup if empty
-    if (list.length === 0 || list.every((a) => (a.currentBalance || 0) === 0)) {
+    // Owner ('rashed') session: ONLY recover from vault backup if storage is genuinely EMPTY (length === 0).
+    // NEVER overwrite accounts when list.length > 0 just because a balance was legitimately reduced to ৳0!
+    if (list.length === 0) {
       try {
         if (typeof window !== 'undefined' && window.localStorage) {
           const rawVault = window.localStorage.getItem('mh_user_bank_accounts_vault_backup');
           if (rawVault) {
             const parsedVault = JSON.parse(rawVault);
-            if (Array.isArray(parsedVault) && parsedVault.some((a: any) => (a.currentBalance || 0) > 0)) {
+            if (Array.isArray(parsedVault) && parsedVault.length > 0) {
               list = parsedVault;
               window.localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(list));
             }
@@ -250,33 +279,26 @@ export class TransactionManager {
     }
 
     let changed = false;
+    const alreadySeeded =
+      typeof window !== 'undefined' &&
+      window.localStorage &&
+      window.localStorage.getItem('mh_owner_accounts_seeded') === 'true';
 
-    const hasCash = list.some(
-      (a) => a.id === CASH_IN_HAND_ID || a.accountType === 'Physical Cash'
-    );
-    if (!hasCash) {
-      list = [{ ...defaultCashInHandAccount }, ...list];
+    // First-ever empty owner vault initialization ONLY
+    if (list.length === 0 && !alreadySeeded) {
+      list = [{ ...defaultCashInHandAccount }, { ...defaultSonaliBankAccount }];
       changed = true;
     } else {
-      const cashIdx = list.findIndex((a) => a.id === CASH_IN_HAND_ID || a.accountType === 'Physical Cash');
-      if (cashIdx >= 0 && (list[cashIdx].currentBalance || 0) <= 0) {
-        list[cashIdx] = { ...list[cashIdx], currentBalance: defaultCashInHandAccount.currentBalance };
-        changed = true;
-      }
-    }
-
-    const hasSonali = list.some(
-      (a) => a.bankName?.toLowerCase().includes('sonali') || a.accountNumber === 'SONALI-0102030405'
-    );
-    if (!hasSonali) {
-      list = [...list, { ...defaultSonaliBankAccount }];
-      changed = true;
-    } else {
-      const sonaliIdx = list.findIndex(
-        (a) => a.bankName?.toLowerCase().includes('sonali') || a.accountNumber === 'SONALI-0102030405'
+      // Ensure Cash in Hand wallet exists (with ৳0 if adding to an already-populated vault, NEVER inventing ৳45,000!)
+      const hasCash = list.some(
+        (a) => a.id === CASH_IN_HAND_ID || a.accountType === 'Physical Cash'
       );
-      if (sonaliIdx >= 0 && (list[sonaliIdx].currentBalance || 0) <= 0) {
-        list[sonaliIdx] = { ...list[sonaliIdx], currentBalance: defaultSonaliBankAccount.currentBalance };
+      if (!hasCash) {
+        const emptyCash: BankAccountItem = {
+          ...defaultCashInHandAccount,
+          currentBalance: 0,
+        };
+        list = [emptyCash, ...list];
         changed = true;
       }
     }
@@ -340,6 +362,7 @@ export class TransactionManager {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(EXPENSES_STORAGE_KEY, JSON.stringify(expenses));
       }
+      markLocalCategoryUpdated('expenses');
       FirebaseSyncService.pushCategory(userId, 'expenses', expenses);
       notifyBalanceChanged();
     } catch (e) {}
@@ -366,6 +389,7 @@ export class TransactionManager {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(INCOMES_STORAGE_KEY, JSON.stringify(incomes));
       }
+      markLocalCategoryUpdated('incomes');
       FirebaseSyncService.pushCategory(userId, 'incomes', incomes);
       notifyBalanceChanged();
     } catch (e) {}
@@ -389,7 +413,9 @@ export class TransactionManager {
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(TRANSFERS_STORAGE_KEY, JSON.stringify(transfers));
       }
+      markLocalCategoryUpdated('transfers');
       FirebaseSyncService.pushCategory(userId, 'transfers', transfers);
+      notifyBalanceChanged();
     } catch (e) {}
   }
 
@@ -608,13 +634,23 @@ export class TransactionManager {
       return { success: false, message: 'Source account cannot be Cash in Hand.' };
     }
 
-    // Deduct from source bank, add to cash in hand
+    const sourceBal = Number(sourceBank.currentBalance) || 0;
+    if (sourceBal < amount) {
+      return {
+        success: false,
+        message: `Insufficient balance in ${sourceBank.bankName} (Available: ৳${sourceBal.toLocaleString('en-IN')}). Lower the withdrawal amount or update ${sourceBank.bankName}'s balance first so total money stays accurate.`,
+      };
+    }
+
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
+
+    // Strict double-entry conservation: deduct exact amount from source bank, add exact amount to Cash in Hand
     const updatedAccounts = accounts.map((a) => {
       if (a.id === sourceBank.id) {
-        return { ...a, currentBalance: Math.max(0, (a.currentBalance || 0) - amount) };
+        return { ...a, currentBalance: sourceBal - amount };
       }
       if (a.id === cashAcc.id) {
-        return { ...a, currentBalance: (a.currentBalance || 0) + amount };
+        return { ...a, currentBalance: (Number(a.currentBalance) || 0) + amount };
       }
       return a;
     });
@@ -632,8 +668,15 @@ export class TransactionManager {
     };
 
     const transfers = this.getStoredTransfers();
-    this.saveTransfers([transferRecord, ...transfers]);
+    this.saveTransfers([transferRecord, ...transfers], userId);
     this.saveAccounts(updatedAccounts, userId);
+
+    AuditUndoService.recordAction({
+      actionType: 'WITHDRAWAL_ADDED',
+      summary: `Withdrew ৳${amount.toLocaleString('en-IN')} from ${sourceBank.bankName} to Cash in Hand`,
+      amount,
+      beforeSnapshot,
+    });
 
     return {
       success: true,
@@ -643,8 +686,8 @@ export class TransactionManager {
   }
 
   /**
-   * 4. RECORD BANK-TO-BANK / MFS TRANSFER
-   * Deducts from source bank (plus optional fee) and credits destination bank!
+   * 4. RECORD BANK-TO-BANK / CASH-TO-BANK / MFS TRANSFER
+   * Strictly enforces double-entry conservation: Total Liquid Money stays IDENTICAL (minus any explicit fee).
    */
   public static recordTransfer(params: {
     fromAccountId: string;
@@ -673,6 +716,10 @@ export class TransactionManager {
       return { success: false, message: 'Transfer amount must be greater than 0.' };
     }
 
+    if (fee < 0) {
+      return { success: false, message: 'Transfer fee cannot be negative.' };
+    }
+
     const accounts = this.getAccountsWithCash();
     const source = accounts.find((a) => a.id === fromAccountId);
     const dest = accounts.find((a) => a.id === toAccountId);
@@ -681,14 +728,26 @@ export class TransactionManager {
       return { success: false, message: 'Source or destination account not found.' };
     }
 
+    const sourceBal = Number(source.currentBalance) || 0;
     const totalDeduction = amount + fee;
 
+    // Prevent silent overdraft that would clamp source at 0 while crediting full amount to destination (inflating total money!)
+    if (sourceBal < totalDeduction) {
+      return {
+        success: false,
+        message: `Insufficient balance in ${source.bankName} (Available: ৳${sourceBal.toLocaleString('en-IN')}, Needed: ৳${totalDeduction.toLocaleString('en-IN')}). Update ${source.bankName}'s balance or lower the transfer amount so total money stays accurate.`,
+      };
+    }
+
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
+
+    // Strict double-entry conservation: exact debit from source, exact credit to dest
     const updatedAccounts = accounts.map((a) => {
       if (a.id === fromAccountId) {
-        return { ...a, currentBalance: Math.max(0, (a.currentBalance || 0) - totalDeduction) };
+        return { ...a, currentBalance: sourceBal - totalDeduction };
       }
       if (a.id === toAccountId) {
-        return { ...a, currentBalance: (a.currentBalance || 0) + amount };
+        return { ...a, currentBalance: (Number(a.currentBalance) || 0) + amount };
       }
       return a;
     });
@@ -707,7 +766,7 @@ export class TransactionManager {
     };
 
     const transfers = this.getStoredTransfers();
-    this.saveTransfers([transferRecord, ...transfers]);
+    this.saveTransfers([transferRecord, ...transfers], userId);
 
     // If fee exists, also record an expense for bank charge
     if (fee > 0) {
@@ -727,9 +786,16 @@ export class TransactionManager {
 
     this.saveAccounts(updatedAccounts, userId);
 
+    AuditUndoService.recordAction({
+      actionType: 'TRANSFER_ADDED',
+      summary: `Transferred ৳${amount.toLocaleString('en-IN')} from ${source.bankName} → ${dest.bankName}`,
+      amount,
+      beforeSnapshot,
+    });
+
     return {
       success: true,
-      message: `৳ ${amount.toLocaleString('en-IN')} transferred from ${source.bankName} to ${dest.bankName}.`,
+      message: `৳ ${amount.toLocaleString('en-IN')} transferred from ${source.bankName} to ${dest.bankName} (Total Liquid Money unchanged${fee > 0 ? ` minus ৳${fee.toLocaleString('en-IN')} fee` : ''}).`,
       record: transferRecord,
     };
   }

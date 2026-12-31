@@ -28,8 +28,10 @@ import {
   subscribeToBalanceUpdates,
 } from '../../src/services/transactionManager';
 import { AccountRecoveryService } from '../../src/services/accountRecoveryService';
+import { AuditUndoService } from '../../src/services/auditUndoService';
 import { UniversalEntryModal, EntryType } from '../../src/components/modals/UniversalEntryModal';
 import { AccountStatementView } from '../../src/components/accounts/AccountStatementView';
+import { showToast } from '../../src/components/shared/GlobalDialogHost';
 
 export type { BankAccountItem };
 
@@ -37,16 +39,15 @@ export const getStoredBankAccounts = (): BankAccountItem[] => {
   return TransactionManager.getAccountsWithCash();
 };
 
-export const saveStoredBankAccounts = (list: BankAccountItem[]) => {
-  TransactionManager.saveAccounts(list);
+export const saveStoredBankAccounts = (list: BankAccountItem[], userId?: string) => {
+  TransactionManager.saveAccounts(list, userId);
 };
 
 export default function AccountsScreen() {
   const { user, verifyCurrentUserPassword, unlockAppWithPin } = useAuth();
   const [accounts, setAccounts] = useState<BankAccountItem[]>(() => {
     const raw = TransactionManager.getAccountsWithCash();
-    const total = raw.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
-    if (raw.length <= 1 || total === 0) {
+    if (raw.length === 0) {
       const recovered = AccountRecoveryService.recoverAccounts(false);
       return recovered.accounts;
     }
@@ -81,8 +82,7 @@ export default function AccountsScreen() {
   useEffect(() => {
     const checkAndLoad = () => {
       const current = getStoredBankAccounts();
-      const total = current.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
-      if (current.length <= 1 || total === 0) {
+      if (current.length === 0) {
         const recovered = AccountRecoveryService.recoverAccounts(false, user?.id || null);
         setAccounts(recovered.accounts);
       } else {
@@ -149,8 +149,9 @@ export default function AccountsScreen() {
 
   const updateAccountsList = (updated: BankAccountItem[]) => {
     setAccounts(updated);
-    saveStoredBankAccounts(updated);
-    FirebaseSyncService.pushCategory(user?.id || null, 'bank_accounts', updated);
+    // saveStoredBankAccounts atomically writes localStorage + vault backup, stamps timestamp,
+    // pushes once to Firebase with active userId, and notifies all listening screens.
+    saveStoredBankAccounts(updated, user?.id);
   };
 
   const totalBalance = accounts.reduce((sum, a) => sum + a.currentBalance, 0);
@@ -209,19 +210,23 @@ export default function AccountsScreen() {
   };
 
   const handleSaveAccount = () => {
-    if (!bankName.trim() || !initialBalance.trim()) {
-      Alert.alert('Required', 'Please enter Bank/Institution Name and Balance.');
+    const cleanedBalStr = initialBalance.replace(/[^0-9.-]/g, '').trim();
+    if (!bankName.trim() || cleanedBalStr === '' || isNaN(Number(cleanedBalStr))) {
+      Alert.alert('Required', 'Please enter a valid Bank/Institution Name and numeric Balance (0 or greater).');
       return;
     }
 
-    const parsedBal = parseFloat(initialBalance.replace(/,/g, '')) || 0;
+    const parsedBal = Math.max(0, Number(cleanedBalStr));
     const vaultKey = getLocalVaultSecretKey(user?.id);
     const encryptedPw = bankAppPassword.trim()
       ? encryptVaultSecret(bankAppPassword.trim(), vaultKey)
       : editingAccount?.bankAppPassword || '';
 
+    const beforeSnapshot = AuditUndoService.captureCheckpoint();
+
     if (editingAccount) {
-      // Edit existing
+      // Edit existing (supports lowering balance to any amount including ৳0!)
+      const oldBal = editingAccount.currentBalance || 0;
       const updated = accounts.map((a) =>
         a.id === editingAccount.id
           ? {
@@ -240,6 +245,13 @@ export default function AccountsScreen() {
           : a
       );
       updateAccountsList(updated);
+      AuditUndoService.recordAction({
+        actionType: 'ACCOUNT_UPDATED',
+        summary: `Updated ${bankName.trim()} balance: ৳${oldBal.toLocaleString('en-IN')} → ৳${parsedBal.toLocaleString('en-IN')}`,
+        amount: parsedBal,
+        beforeSnapshot,
+      });
+      showToast(`Saved ${bankName.trim()}: ৳${parsedBal.toLocaleString('en-IN')}`);
     } else {
       // Create new
       const newAcc: BankAccountItem = {
@@ -257,6 +269,13 @@ export default function AccountsScreen() {
         color: '#0284C7',
       };
       updateAccountsList([newAcc, ...accounts]);
+      AuditUndoService.recordAction({
+        actionType: 'ACCOUNT_UPDATED',
+        summary: `Added account ${newAcc.bankName} (৳${parsedBal.toLocaleString('en-IN')})`,
+        amount: parsedBal,
+        beforeSnapshot,
+      });
+      showToast(`Added ${newAcc.bankName}: ৳${parsedBal.toLocaleString('en-IN')}`);
     }
 
     resetForm();

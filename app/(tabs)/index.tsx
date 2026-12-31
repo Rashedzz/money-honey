@@ -301,7 +301,7 @@ export default function MasterDashboardScreen() {
   // Computed Values - Harmonized with AccountsScreen storage
   const totalBankBalances = bankAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
   const totalCashListBalances = cashList.reduce((sum, item) => sum + (item.amount || item.currentBalance || 0), 0);
-  const totalCashInHand = totalBankBalances > 0 ? totalBankBalances : totalCashListBalances;
+  const totalCashInHand = bankAccounts.length > 0 ? totalBankBalances : totalCashListBalances;
 
   // Active liquid display segments: prefer actual bank accounts if available, otherwise cashList
   const liquidSegments = bankAccounts.length > 0

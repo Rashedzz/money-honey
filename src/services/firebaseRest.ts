@@ -70,6 +70,44 @@ const STORAGE_MAP: Record<FirebaseDataType, string> = {
   family_members: 'mh_family_vault_members',
 };
 
+const LOCAL_TS_PREFIX = 'mh_local_updated_at_';
+
+export function markLocalCategoryUpdated(
+  dataType: FirebaseDataType,
+  isoTimestamp?: string
+): string {
+  const ts = isoTimestamp || new Date().toISOString();
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(`${LOCAL_TS_PREFIX}${dataType}`, ts);
+    }
+  } catch (e) {}
+  return ts;
+}
+
+export function getLocalCategoryUpdatedAt(dataType: FirebaseDataType): number {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(`${LOCAL_TS_PREFIX}${dataType}`);
+      if (raw) {
+        const ms = Date.parse(raw);
+        if (!isNaN(ms)) return ms;
+      }
+    }
+  } catch (e) {}
+  return 0;
+}
+
+export function clearAllLocalCategoryTimestamps(): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      for (const dt of Object.keys(STORAGE_MAP)) {
+        window.localStorage.removeItem(`${LOCAL_TS_PREFIX}${dt}`);
+      }
+    }
+  } catch (e) {}
+}
+
 function normalizeCloudUserId(rawId: string): string {
   const clean = rawId.trim().toLowerCase();
   if (clean === 'rashed01') return 'rashed';
@@ -131,6 +169,10 @@ export class FirebaseCloudSync {
     data: any,
     userId?: string | null
   ): Promise<{ success: boolean; error?: string }> {
+    // Stamp local modification timestamp immediately (even if offline or before network resolves)
+    // so an in-flight or subsequent cloud pull can NEVER overwrite newer local edits with stale cloud data.
+    const updatedAtIso = markLocalCategoryUpdated(dataType);
+
     const validUserId = resolveActiveUserId(userId);
     if (!validUserId) {
       return { success: false, error: 'Unauthenticated session — cloud sync skipped.' };
@@ -143,7 +185,7 @@ export class FirebaseCloudSync {
       const payload = {
         fields: {
           payloadJson: { stringValue: JSON.stringify(safeData) },
-          updatedAt: { stringValue: new Date().toISOString() },
+          updatedAt: { stringValue: updatedAtIso },
           ownerId: { stringValue: validUserId },
           device: { stringValue: typeof window !== 'undefined' ? 'web_pwa' : 'mobile' },
         },
@@ -199,54 +241,70 @@ export class FirebaseCloudSync {
 
       const json = await res.json();
       const stringified = json.fields?.payloadJson?.stringValue;
+      const remoteUpdatedIso: string | undefined = json.fields?.updatedAt?.stringValue;
+      const remoteMs = remoteUpdatedIso ? Date.parse(remoteUpdatedIso) : 0;
+
       if (stringified) {
         const parsed = JSON.parse(stringified);
         const localKey = STORAGE_MAP[dataType];
         if (typeof window !== 'undefined' && window.localStorage) {
+          const localMs = getLocalCategoryUpdatedAt(dataType);
+          const rawLocalBefore = window.localStorage.getItem(localKey);
+
+          // Timestamp conflict guard: if local data was edited MORE RECENTLY than the cloud document
+          // (e.g. user lowered Cash in Hand, ran a transfer, or edited offline), keep local data
+          // and push it up instead of letting stale cloud values overwrite newer local edits!
+          if (localMs > 0 && rawLocalBefore && (!remoteMs || localMs > remoteMs)) {
+            try {
+              const localParsed = JSON.parse(rawLocalBefore);
+              this.pushCategory(dataType, localParsed, validUserId);
+              return { success: true, data: localParsed };
+            } catch (e) {}
+          }
+
           if (dataType === 'bank_accounts') {
-            const rawLocal = window.localStorage.getItem(localKey);
-            let localAccounts = rawLocal ? JSON.parse(rawLocal) : [];
-            const localTotal = Array.isArray(localAccounts)
-              ? localAccounts.reduce((sum: number, a: any) => sum + (a.currentBalance || 0), 0)
-              : 0;
-
+            let localAccounts = rawLocalBefore ? JSON.parse(rawLocalBefore) : [];
+            if (!Array.isArray(localAccounts)) localAccounts = [];
             const remoteAccounts = Array.isArray(parsed) ? parsed : [];
-            const remoteTotal = remoteAccounts.reduce(
-              (sum: number, a: any) => sum + (a.currentBalance || 0),
-              0
-            );
 
-            if (localTotal > 0 && remoteTotal === 0) {
+            // Never let a completely empty remote list wipe out existing local accounts when remote has no timestamp
+            if (remoteAccounts.length === 0 && localAccounts.length > 0 && !remoteMs) {
               this.pushCategory('bank_accounts', localAccounts, validUserId);
               return { success: true, data: localAccounts };
             }
 
-            const mergedMap = new Map<string, any>();
-            if (Array.isArray(localAccounts)) {
-              localAccounts.forEach((a: any) => mergedMap.set(a.id, a));
-            }
-            remoteAccounts.forEach((r: any) => {
-              if (!r.id) return;
-              const loc = mergedMap.get(r.id);
-              if (!loc) {
-                mergedMap.set(r.id, r);
-              } else {
-                mergedMap.set(r.id, {
-                  ...loc,
-                  ...r,
-                  // Preserve locally encrypted bank password if cloud copy is stripped
-                  bankAppPassword: loc.bankAppPassword || r.bankAppPassword || '',
-                  currentBalance:
-                    loc.currentBalance > 0 && (!r.currentBalance || r.currentBalance === 0)
-                      ? loc.currentBalance
-                      : r.currentBalance || loc.currentBalance || 0,
-                });
-              }
+            // Build lookup of local accounts so we preserve locally-encrypted bank passwords
+            const localById = new Map<string, any>();
+            localAccounts.forEach((a: any) => {
+              if (a && a.id) localById.set(a.id, a);
             });
 
-            const merged = Array.from(mergedMap.values());
+            // Remote is newer (or fresh device): trust remote balances INCLUDING legitimate ৳0 balances!
+            const seenIds = new Set<string>();
+            const merged: any[] = [];
+            remoteAccounts.forEach((r: any) => {
+              if (!r || !r.id || seenIds.has(r.id)) return;
+              seenIds.add(r.id);
+              const loc = localById.get(r.id);
+              const resolvedBalance =
+                typeof r.currentBalance === 'number' && !isNaN(r.currentBalance)
+                  ? r.currentBalance
+                  : typeof loc?.currentBalance === 'number' && !isNaN(loc.currentBalance)
+                    ? loc.currentBalance
+                    : 0;
+              merged.push({
+                ...(loc || {}),
+                ...r,
+                bankAppPassword: loc?.bankAppPassword || r.bankAppPassword || '',
+                currentBalance: resolvedBalance,
+              });
+            });
+
             window.localStorage.setItem(localKey, JSON.stringify(merged));
             window.localStorage.setItem('mh_user_bank_accounts_vault_backup', JSON.stringify(merged));
+            if (remoteUpdatedIso) {
+              markLocalCategoryUpdated('bank_accounts', remoteUpdatedIso);
+            }
 
             try {
               window.dispatchEvent(new CustomEvent('mh_balance_updated'));
@@ -255,6 +313,9 @@ export class FirebaseCloudSync {
             return { success: true, data: merged };
           } else {
             window.localStorage.setItem(localKey, JSON.stringify(parsed));
+            if (remoteUpdatedIso) {
+              markLocalCategoryUpdated(dataType, remoteUpdatedIso);
+            }
             if (dataType === 'paper_assets') {
               window.localStorage.setItem('mh_paper_assets', JSON.stringify(parsed));
               try {

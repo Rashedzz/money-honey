@@ -6,6 +6,7 @@
 
 import { BankAccountItem, CASH_IN_HAND_ID, BANK_STORAGE_KEY, notifyBalanceChanged } from './transactionManager';
 import { FirebaseSyncService } from './firebaseSync';
+import { markLocalCategoryUpdated } from './firebaseRest';
 
 export const VAULT_BACKUP_KEY = 'mh_user_bank_accounts_vault_backup';
 export const SNAPSHOT_HISTORY_KEY = 'mh_user_bank_accounts_snapshot_history';
@@ -277,8 +278,7 @@ export class AccountRecoveryService {
         isOwnerSession = !isFresh && (cleanId === 'rashed' || cleanId === 'rashed01');
       }
 
-      const totalBal = currentAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0);
-      const isMissingOrZero = currentAccounts.length <= 1 || totalBal === 0;
+      const isCompletelyEmpty = currentAccounts.length === 0;
 
       // If NOT the authenticated owner 'rashed01', NEVER seed Rashed's bank balances!
       if (!isOwnerSession) {
@@ -298,70 +298,55 @@ export class AccountRecoveryService {
         };
       }
 
-      if (!force && !isMissingOrZero) {
+      // Automatic checks (force === false) ONLY recover if local accounts list was completely wiped (empty).
+      // NEVER overwrite intentional user reductions or legitimate ৳0 balances!
+      if (!force && !isCompletelyEmpty) {
         return {
           success: true,
           accounts: currentAccounts,
-          message: 'Active bank accounts already verified with positive balances.',
+          message: 'Active bank accounts already present — user balances preserved.',
         };
       }
 
-      // Try 1: Check if vault backup has accounts with positive balances
+      // Try 1: Check if vault backup has accounts
       const vault = this.getVaultBackup();
       let restoredAccounts: BankAccountItem[] = [];
 
-      if (vault && vault.length > 0 && vault.some((a) => a.currentBalance > 0)) {
+      if (vault && vault.length > 0) {
         restoredAccounts = vault;
       } else {
         // Try 2: Reconstruct from transaction ledgers
         const reconstructed = this.reconstructAccountsFromLedgers();
-        if (reconstructed.accounts.length > 0 && reconstructed.accounts.some((a) => a.currentBalance > 0)) {
+        if (reconstructed.accounts.length > 0) {
           restoredAccounts = reconstructed.accounts;
         } else {
-          // Fallback: Restore core authentic accounts with authentic balances
+          // Fallback: Restore core authentic accounts only when vault & ledgers are completely empty
           restoredAccounts = [AUTHENTIC_CASH_IN_HAND, AUTHENTIC_SONALI_ACCOUNT];
         }
       }
 
-      // Ensure both Cash in Hand and Sonali Bank PLC exist with positive balances
+      // Ensure Cash in Hand exists without forcibly inflating an existing ৳0 balance back to ৳45,000!
       const hasCash = restoredAccounts.some((a) => a.id === CASH_IN_HAND_ID || a.accountType === 'Physical Cash');
       if (!hasCash) {
-        restoredAccounts = [AUTHENTIC_CASH_IN_HAND, ...restoredAccounts];
-      } else {
-        restoredAccounts = restoredAccounts.map((a) =>
-          (a.id === CASH_IN_HAND_ID || a.accountType === 'Physical Cash') && a.currentBalance <= 0
-            ? { ...a, currentBalance: AUTHENTIC_CASH_IN_HAND.currentBalance }
-            : a
-        );
-      }
-
-      const hasSonali = restoredAccounts.some(
-        (a) => a.bankName.toLowerCase().includes('sonali') || a.accountNumber === 'SONALI-0102030405'
-      );
-      if (!hasSonali) {
-        restoredAccounts = [...restoredAccounts, AUTHENTIC_SONALI_ACCOUNT];
-      } else {
-        restoredAccounts = restoredAccounts.map((a) =>
-          a.bankName.toLowerCase().includes('sonali') && a.currentBalance <= 0
-            ? { ...a, currentBalance: AUTHENTIC_SONALI_ACCOUNT.currentBalance }
-            : a
-        );
+        restoredAccounts = [{ ...AUTHENTIC_CASH_IN_HAND, currentBalance: 0 }, ...restoredAccounts];
       }
 
       // Persist to primary, vault, and snapshot
       if (typeof window !== 'undefined' && window.localStorage) {
         window.localStorage.setItem(BANK_STORAGE_KEY, JSON.stringify(restoredAccounts));
+        window.localStorage.setItem('mh_owner_accounts_seeded', 'true');
         window.localStorage.setItem(
           RECOVERY_STATUS_KEY,
           JSON.stringify({
             recoveredAt: new Date().toISOString(),
             accountCount: restoredAccounts.length,
-            totalBalance: restoredAccounts.reduce((sum, a) => sum + a.currentBalance, 0),
+            totalBalance: restoredAccounts.reduce((sum, a) => sum + (a.currentBalance || 0), 0),
           })
         );
       }
 
       this.persistVaultSnapshot(restoredAccounts, 'recovery_restore');
+      markLocalCategoryUpdated('bank_accounts');
       FirebaseSyncService.pushCategory(userId, 'bank_accounts', restoredAccounts);
       notifyBalanceChanged();
 
@@ -416,12 +401,13 @@ export class AccountRecoveryService {
         // New account from remote
         mergedMap.set(remote.id, remote);
       } else {
-        // Account exists both locally and remotely
-        // Never downgrade a positive balance to 0 from remote
+        // Account exists both locally and remotely — preserve explicit numeric balances including 0
         const bestBalance =
-          existingLocal.currentBalance > 0 && (!remote.currentBalance || remote.currentBalance === 0)
-            ? existingLocal.currentBalance
-            : (remote.currentBalance || existingLocal.currentBalance || 0);
+          typeof remote.currentBalance === 'number' && !isNaN(remote.currentBalance)
+            ? remote.currentBalance
+            : typeof existingLocal.currentBalance === 'number' && !isNaN(existingLocal.currentBalance)
+              ? existingLocal.currentBalance
+              : 0;
 
         mergedMap.set(remote.id, {
           ...existingLocal,

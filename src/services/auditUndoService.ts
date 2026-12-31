@@ -5,6 +5,18 @@
  * enabling instant undo from the floating Undo bar or full Audit History in Settings.
  */
 
+import { FirebaseCloudSync, FirebaseDataType, markLocalCategoryUpdated } from './firebaseRest';
+
+const KEY_TO_CLOUD_CATEGORY: Record<string, FirebaseDataType> = {
+  mh_user_bank_accounts: 'bank_accounts',
+  mh_user_expenses: 'expenses',
+  mh_user_incomes: 'incomes',
+  mh_user_transfers: 'transfers',
+  mh_user_assets: 'physical_assets',
+  mh_user_loans: 'loans',
+  mh_user_paper_assets: 'paper_assets',
+};
+
 export interface AuditUndoEntry {
   id: string;
   timestamp: string;
@@ -136,6 +148,15 @@ export class AuditUndoService {
             window.localStorage.removeItem(k);
           } else {
             window.localStorage.setItem(k, v);
+          }
+          const cloudCat = KEY_TO_CLOUD_CATEGORY[k];
+          if (cloudCat) {
+            markLocalCategoryUpdated(cloudCat);
+            if (v !== null) {
+              try {
+                FirebaseCloudSync.pushCategory(cloudCat, JSON.parse(v));
+              } catch (e) {}
+            }
           }
         }
         const updated = history.map((e) =>

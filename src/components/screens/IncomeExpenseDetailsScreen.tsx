@@ -316,14 +316,31 @@ export const IncomeExpenseDetailsScreen: React.FC<IncomeExpenseDetailsScreenProp
   }, [totalPeriodExpenses]);
 
   // 6. Mathematical Closing Balances
-  // ClosingBalance = OpeningBalance + TotalPeriodIncomes - TotalPeriodExpenses
+  // ClosingBalance = OpeningBalance + TotalPeriodIncomes - TotalPeriodExpenses + NetPeriodTransfers
   const closingBalances = useMemo(() => {
     const balances: Record<string, number> = {};
     accounts.forEach((a) => {
-      balances[a.id] = (openingBalances[a.id] || 0) + (totalPeriodIncomes[a.id] || 0) - (totalPeriodExpenses[a.id] || 0);
+      let transferNet = 0;
+      rawTransfers.forEach((trf) => {
+        if (trf.date >= startDate && trf.date <= endDate) {
+          if (trf.toAccountId === a.id) {
+            transferNet += Number(trf.amount) || 0;
+          }
+          if (trf.fromAccountId === a.id) {
+            transferNet -= (Number(trf.amount) || 0) + (Number(trf.fee) || 0);
+          }
+        }
+      });
+      balances[a.id] = Math.max(
+        0,
+        (openingBalances[a.id] || 0) +
+          (totalPeriodIncomes[a.id] || 0) -
+          (totalPeriodExpenses[a.id] || 0) +
+          transferNet
+      );
     });
     return balances;
-  }, [accounts, openingBalances, totalPeriodIncomes, totalPeriodExpenses]);
+  }, [accounts, openingBalances, totalPeriodIncomes, totalPeriodExpenses, rawTransfers, startDate, endDate]);
 
   const totalClosingBalance = useMemo(() => {
     return Object.values(closingBalances).reduce((sum, b) => sum + b, 0);

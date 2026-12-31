@@ -1,6 +1,10 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
-import { FIREBASE_CONFIG, FirebaseCloudSync } from '../services/firebaseRest';
+import {
+  FIREBASE_CONFIG,
+  FirebaseCloudSync,
+  clearAllLocalCategoryTimestamps,
+} from '../services/firebaseRest';
 import {
   authenticateWithFirebaseIdentity,
   clearFirebaseAuthSession,
@@ -326,6 +330,8 @@ function saveUserVaultSnapshot(userId: string): void {
 export function resetActiveStorageToEmptyDatabase(): void {
   if (typeof window === 'undefined' || !window.localStorage) return;
   try {
+    clearAllLocalCategoryTimestamps();
+    window.localStorage.removeItem('mh_owner_accounts_seeded');
     window.localStorage.setItem('mh_fresh_slate_user', 'true');
     const blankAccounts = [
       {
@@ -390,6 +396,7 @@ function restoreUserVaultSnapshot(userId: string): boolean {
     if (rawSnap) {
       const snapshot = JSON.parse(rawSnap) as Record<string, string>;
       resetActiveStorageToEmptyDatabase();
+      clearAllLocalCategoryTimestamps();
       if (isOwnerRashedId(cleanId)) {
         window.localStorage.removeItem('mh_fresh_slate_user');
       } else {
@@ -402,6 +409,7 @@ function restoreUserVaultSnapshot(userId: string): boolean {
       }
       return true;
     } else {
+      clearAllLocalCategoryTimestamps();
       if (isOwnerRashedId(cleanId)) {
         window.localStorage.removeItem('mh_fresh_slate_user');
       } else {
